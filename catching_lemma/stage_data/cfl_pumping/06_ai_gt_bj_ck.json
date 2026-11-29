@@ -1,0 +1,42 @@
+{
+  "id": "cfl-06",
+  "chapter": "cfl_pumping",
+  "title": "aⁱbʲcᵏ (i > j, i > k)",
+  "description": "a, b, c가 차례로 나오고, a가 b보다도 c보다도 많은 문자열의 언어예요.",
+  "hint": "a는 b보다도, c보다도 많아야 해요.\n\na를 딱 하나만 더 많게 두면, vxy가 어느 블록에 걸리느냐에 따라 줄이는 쪽(i = 0)과 늘리는 쪽(i ≥ 2) 중 하나가 통해요.",
+  "hint_defend": "a가 넉넉히 많으면 b나 c를 펌핑해도 조건이 유지될 수 있어요.\n\n컴퓨터가 고른 w에서 a가 b, c보다 몇 개 더 많은지 먼저 세어보세요.",
+  "context_free": false,
+  "language": {
+    "notation": "L = \\{\\, a^i b^j c^k \\mid i > j,\\ i > k \\,\\}",
+    "blocks": [
+      "a",
+      "b",
+      "c"
+    ],
+    "constraint": "n0 > n1 and n0 > n2",
+    "condition_text": "a의 개수가 b의 개수보다도, c의 개수보다도 많다"
+  },
+  "m_values": [
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "max_serve": 5,
+  "examples": {
+    "accept": [
+      "a",
+      "aab",
+      "aac",
+      "aaabbcc"
+    ],
+    "reject": [
+      "",
+      "ab",
+      "aabbc",
+      "ba"
+    ]
+  },
+  "sample_receive": "a^(m+1) b^m c^m"
+}

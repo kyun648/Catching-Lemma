@@ -167,7 +167,7 @@ NFA의 `transitions`는 도착 상태 목록을 쓰고, λ 전이는 `"λ"` 키�
 
 ```json
 {
-  "id": "pump-06",
+  "id": "pump-99",
   "chapter": "pumping",
   "title": "aⁿb²ⁿ",
   "description": "문제 설명",
@@ -186,7 +186,7 @@ NFA의 `transitions`는 도착 상태 목록을 쓰고, λ 전이는 `"λ"` 키�
 }
 ```
 
-- `id`: 다른 스테이지와 겹치지 않는 값. 이미 `pump-01`~`pump-05`가 있으므로 새 언어는 그다음 번호를 씁니다.
+- `id`: 다른 스테이지와 겹치지 않는 값. 같은 장의 기존 스테이지 중 마지막 번호의 다음 번호를 씁니다 (예시의 `pump-99`는 자리 표시용).
 - `blocks`: 블록 글자 순서. 같은 글자가 두 번 나와도 됩니다 (예: `["a", "b", "a"]`).
 - `constraint`: 블록 길이 `n0`, `n1`, …에 대한 조건식. 정수 사칙연산(`+ - * // %`), 비교, `and/or/not`, `is_square()`, `is_prime()`을 쓸 수 있습니다. `eval`을 쓰지 않는 자체 계산기로 계산합니다.
 - `notation`: 화면에 보여줄 언어 표기 (LaTeX). `condition_text`: 증명문의 "조건을 만족하지 않는다" 문장에 들어갈 설명.
@@ -197,16 +197,18 @@ NFA의 `transitions`는 도착 상태 목록을 쓰고, λ 전이는 `"λ"` 키�
 - `m_values`: 깨는 쪽 게임에서 포인트마다 Lemma가 서브하는 m. 3포인트 선승이라 5개 이상 필요합니다.
 - `max_serve` (선택): 막는 쪽 게임에서 서브할 수 있는 m의 최대값. 적지 않으면 8입니다. 컴퓨터의 리시브가 느린 언어는 이 값을 낮춥니다.
 - `sample_receive`: 정규가 아닌 언어에서 이기는 w의 예시. 화면에는 보내지 않고, 테스트가 이 w로 모든 m·모든 분할을 이기는지와 증명문이 만들어지는지 확인합니다. 정규 언어에는 적지 않습니다. 지수에는 플레이어 입력과 같이 정수, `m`, `+ - *`, 괄호만 쓸 수 있습니다.
+- `auto_proof` (선택): 이기는 w의 첫 블록이 m보다 짧은 경우처럼 증명문(문맥자유는 경우별 정리 표)을 자동으로 만들 수 없는 언어는 `false`로 적습니다. 적지 않으면 `true`이고, 테스트가 실제로 만들어지는지(또는 안 만들어지는지) 확인합니다.
 
 문맥자유 펌핑 게임 언어는 같은 형식에서 세 가지만 다릅니다.
 
-- `"chapter": "cfl_pumping"`, `id`는 `cfl-06`처럼 다른 스테이지와 겹치지 않게 적습니다.
+- `"chapter": "cfl_pumping"`, `id`는 `cfl-`로 시작하고 기존 문맥자유 스테이지의 마지막 번호 다음을 씁니다.
 - `regular` 대신 `context_free`(문맥자유 언어인지)를 적습니다. 테스트가 실제 게임 결과와 맞는지 확인합니다
   (문맥자유가 아닌 언어는 m = 1 ~ `max_serve`에서 어떤 수비든 뚫는 리시브가 있어야 하고, 문맥자유 언어는 `m_values`의 모든 m에서 그런 리시브가 없어야 합니다).
 - `sample_receive`는 문맥자유가 아닌 언어에만 적고, 테스트가 경우별 정리 표가 만들어지는지 확인합니다.
   막는 쪽 컴퓨터는 길이 m ~ 3m+3인 후보의 모든 분할을 살펴봅니다. 후보 수가 적어도 후보마다 분할이 수천 개일 수 있어서,
   테스트는 `max_serve`에서의 계산량(후보마다 분할 수를 더한 값)이 40만(`MAX_CFL_RECEIVE_WORK`, 첫 리시브 약 1~2초)을 넘지 않는지 확인합니다.
-  넘으면 `max_serve`를 낮춥니다. 지금 `cfl-02`(aⁱbʲcᵏ)와 `cfl-05`(aⁿbⁿcᵏ)는 6으로 두었습니다 (m = 8이면 첫 리시브가 최대 24초).
+  넘으면 `max_serve`를 낮춥니다. 지금 `cfl-02`(aⁱbʲcᵏ)와 `cfl-05`(aⁿbⁿcᵏ)는 6입니다 (m = 8이면 첫 리시브가 최대 24초). 후보가 많은 `cfl-06`(aⁱbʲcᵏ, i > j, i > k)과 `cfl-08`(aᵏbⁿcⁿdʲ)은 m = 6에서 계산량이 상한을 넘어서 5로 두었습니다.
+  `cfl-07`(aⁿbʲaⁿbʲ)은 계산량은 작지만, 컴퓨터가 살펴보는 길이(3m + 3) 안에 이기는 w(aᵐ⁻¹bᵐ⁻¹aᵐ⁻¹bᵐ⁻¹, 길이 4m − 4)가 들어오는 m ≤ 7까지만 가능해서 7로 두었습니다. 이렇게 이기는 w가 후보 길이 안에 없으면 스테이지 테스트가 실패합니다.
 
 ## 참고자료
 
@@ -214,7 +216,7 @@ NFA의 `transitions`는 도착 상태 목록을 쓰고, λ 전이는 `"λ"` 키�
 
 - P. Linz, S. H. Rodger, *An Introduction to Formal Languages and Automata*, 7th ed., Jones & Bartlett Learning, 2022 : 용어와 표기(λ, 펌핑 길이 m, w = xyz), 펌핑 보조정리의 서술
 
-- **JFLAP** (Duke University), https://www.jflap.org : 오토마타 시뮬레이터와 정규·문맥자유 펌핑 보조정리 게임. 게임 진행 흐름, 두 역할 구성, 언어별 m 범위, 문맥자유 게임의 경우(case) 분류 방식 참고 ([문맥자유 펌핑 보조정리 튜토리얼](https://www.jflap.org/tutorial/pumpinglemma/context_free/index.html))
+- **JFLAP** (Duke University), https://www.jflap.org : 오토마타 시뮬레이터와 정규·문맥자유 펌핑 보조정리 게임. 게임 진행 흐름, 두 역할 구성, 언어별 m 범위, 문맥자유 게임의 경우(case) 분류 방식 참고 ([문맥자유 펌핑 보조정리 튜토리얼](https://www.jflap.org/tutorial/pumpinglemma/context_free/index.html)). 펌핑 게임 스테이지 `pump-06`~`pump-08`, `cfl-06`~`cfl-08`의 언어는 JFLAP 7의 펌핑 보조정리 예제 언어에서 골랐습니다 (`pump-08`은 상수를 줄임). JFLAP의 코드는 사용하지 않았습니다
 - **The Pumping Game** (Edmund Weitz), https://weitz.de/pump : 정규 언어 펌핑 보조정리 브라우저 게임
 - **FSM Builder** (2024), https://arxiv.org/abs/2405.01717 : DFA·NFA 자동 채점과 반례 피드백 도구
 - L. D'Antoni et al., "How Can Automatic Feedback Help Students Construct Automata?", *ACM TOCHI* 22(2), 2015 : 반례 피드백의 학습 효과

@@ -55,8 +55,12 @@ def test_sample_receive_beats_every_defense(stage):
 
 @pytest.mark.parametrize("stage", NON_CFL, ids=lambda s: s.id)
 def test_sample_receive_produces_case_report(stage):
+    """auto_proof가 true면 경우별 정리 표가 만들어지고, false로 적은 언어는 실제로도 만들어지지 않는지."""
     report = cfl_case_report(stage.language, stage.sample_receive, stage.m_values)
-    assert report.available, report.reason
+    if stage.auto_proof:
+        assert report.available, report.reason
+    else:
+        assert not report.available
 
 
 @pytest.mark.parametrize("stage", STAGES, ids=lambda s: s.id)

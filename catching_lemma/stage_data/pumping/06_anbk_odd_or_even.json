@@ -1,0 +1,40 @@
+{
+  "id": "pump-06",
+  "chapter": "pumping",
+  "title": "aⁿbᵏ (n 홀수 또는 k 짝수)",
+  "description": "a가 나온 뒤 b가 나오는 문자열 중, a의 개수가 홀수이거나 b의 개수가 짝수인 것의 언어예요.",
+  "hint": "조건이 '또는'으로 이어져 있어서, 둘 중 하나만 지켜도 L 안이에요.\n\nLemma가 y를 짝수 길이로 잡으면 펌핑해도 홀짝이 그대로예요. Lemma가 그렇게 잡을 수 없는 w가 있을지 찾아보세요.",
+  "hint_defend": "y를 두 글자로 잡으면 펌핑해도 개수의 홀짝이 그대로예요.\n\nw의 앞쪽 m글자 안에 aa나 bb가 항상 있으려면 m이 얼마 이상이어야 할까요?",
+  "regular": true,
+  "language": {
+    "notation": "L = \\{\\, a^n b^k \\mid n \\text{ 홀수 또는 } k \\text{ 짝수} \\,\\}",
+    "blocks": [
+      "a",
+      "b"
+    ],
+    "constraint": "n0 % 2 == 1 or n1 % 2 == 0",
+    "condition_text": "a의 개수가 홀수이거나 b의 개수가 짝수다"
+  },
+  "m_values": [
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "examples": {
+    "accept": [
+      "",
+      "a",
+      "bb",
+      "abb",
+      "aaab"
+    ],
+    "reject": [
+      "b",
+      "aab",
+      "aabbb",
+      "ba"
+    ]
+  }
+}

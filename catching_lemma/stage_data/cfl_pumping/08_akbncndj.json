@@ -1,0 +1,44 @@
+{
+  "id": "cfl-08",
+  "chapter": "cfl_pumping",
+  "title": "aᵏbⁿcⁿdʲ (j ≠ k)",
+  "description": "a, b, c, d가 차례로 나오고, b와 c의 개수는 같고 a와 d의 개수는 다른 문자열의 언어예요.",
+  "hint": "b와 c의 개수는 같아야 하고, a와 d의 개수는 달라야 해요.\n\n'같아야 한다'와 '달라야 한다' 중 어느 조건을 노릴지, Lemma가 어디에서 수비할지 생각해보세요.",
+  "hint_defend": "펌핑해도 b와 c가 함께 늘고 줄어드는 위치가 있을까요?\n\nw에 b와 c가 하나도 없을 때도 생각해보세요.",
+  "context_free": true,
+  "language": {
+    "notation": "L = \\{\\, a^k b^n c^n d^j \\mid j \\ne k \\,\\}",
+    "blocks": [
+      "a",
+      "b",
+      "c",
+      "d"
+    ],
+    "constraint": "n1 == n2 and n0 != n3",
+    "condition_text": "b의 개수와 c의 개수가 같고, a의 개수와 d의 개수가 다르다"
+  },
+  "m_values": [
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "max_serve": 5,
+  "examples": {
+    "accept": [
+      "a",
+      "d",
+      "abc",
+      "bcd",
+      "aabcd"
+    ],
+    "reject": [
+      "",
+      "ad",
+      "abcd",
+      "abbc",
+      "ba"
+    ]
+  }
+}

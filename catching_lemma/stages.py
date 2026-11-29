@@ -133,6 +133,9 @@ class PumpingStage:
     examples_accept: list[str] = field(default_factory=list)
     examples_reject: list[str] = field(default_factory=list)
     sample_receive: str = ""  # 막을 수 없는 언어에서 이기는 w 템플릿 예시. 테스트에서만 쓰고 화면에는 보내지 않는다.
+    # sample_receive로 증명문(정규) 또는 경우별 정리 표(문맥자유)를 자동으로 만들 수 있는지. 테스트에서만 쓴다.
+    # 첫 블록이 m보다 짧은 w처럼 자동으로 정리할 수 없는 언어는 JSON에 false로 적는다.
+    auto_proof: bool = True
 
     @property
     def regular(self) -> bool | None:
@@ -173,6 +176,7 @@ def load_pumping_stages(chapter: str | None = "pumping") -> list[PumpingStage]:
                 examples_accept=examples.get("accept", []),
                 examples_reject=examples.get("reject", []),
                 sample_receive=data.get("sample_receive", ""),
+                auto_proof=bool(data.get("auto_proof", True)),
             )
         )
     return stages
