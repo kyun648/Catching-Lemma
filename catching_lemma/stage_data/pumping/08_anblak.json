@@ -1,0 +1,42 @@
+{
+  "id": "pump-08",
+  "chapter": "pumping",
+  "title": "aⁿbˡaᵏ (n > 2, l > 1, k ≤ l)",
+  "description": "a가 3개 이상, b가 2개 이상 나온 뒤, 다시 a가 b의 개수 이하로 나오는 문자열의 언어예요.",
+  "hint": "첫 블록에 a가 4개 이상 있으면, Lemma는 y를 첫 블록의 a 한 글자로 잡아서 막을 수 있어요. 줄여도 a가 3개 이상 남으니까요.\n\n첫 블록을 조건에 딱 맞게(a 3개) 두면 어떻게 될까요? 이때는 수비 코스마다 다른 i가 필요할 수 있어요.",
+  "hint_defend": "n > 2라는 조건 때문에 첫 블록에서 a를 줄이면 L 밖으로 나갈 수 있어요.\n\n어느 위치에 y를 두어야 줄여도 늘려도 조건이 유지될지 찾아보세요.",
+  "regular": false,
+  "language": {
+    "notation": "L = \\{\\, a^n b^l a^k \\mid n > 2,\\ l > 1,\\ k \\le l \\,\\}",
+    "blocks": [
+      "a",
+      "b",
+      "a"
+    ],
+    "constraint": "n0 > 2 and n1 > 1 and n2 <= n1",
+    "condition_text": "첫 a가 3개 이상, b가 2개 이상이고, 뒤의 a가 b의 개수 이하이다"
+  },
+  "m_values": [
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "max_serve": 6,
+  "examples": {
+    "accept": [
+      "aaabb",
+      "aaabba",
+      "aaaabbbaaa"
+    ],
+    "reject": [
+      "",
+      "aabb",
+      "aaab",
+      "aaabbaaa"
+    ]
+  },
+  "sample_receive": "a^3 b^m a^m",
+  "auto_proof": false
+}

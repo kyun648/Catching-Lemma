@@ -56,8 +56,12 @@ def test_sample_receive_beats_every_defense(stage):
 
 @pytest.mark.parametrize("stage", NON_REGULAR, ids=lambda s: s.id)
 def test_sample_receive_produces_proof(stage):
+    """auto_proof가 true면 증명문이 만들어지고, false로 적은 언어는 실제로도 만들어지지 않는지 (값이 틀리지 않도록)."""
     proof = build_proof(stage.language, stage.condition_text, stage.sample_receive, stage.m_values)
-    assert proof.available, proof.reason
+    if stage.auto_proof:
+        assert proof.available, proof.reason
+    else:
+        assert not proof.available
 
 
 @pytest.mark.parametrize("stage", STAGES, ids=lambda s: s.id)
