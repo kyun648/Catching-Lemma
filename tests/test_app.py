@@ -117,6 +117,33 @@ def test_design_chapter_grades_default_machine(chapter):
     assert any("반례" in t or "정답" in t for t in messages(at))
 
 
+def results_table(at: AppTest):
+    """자유 연습의 실행 결과 표 (전이표도 dataframe으로 잡히므로 열 이름으로 찾는다)."""
+    return next((d.value for d in at.dataframe if "문자열" in d.value.columns), None)
+
+
+@pytest.mark.parametrize("chapter", ["1. DFA", "2. NFA"])
+def test_practice_mode_runs_words_and_checks_alphabet(chapter):
+    """자유 연습: 기본 입력(상태 q0, q1, 전이 없음)으로 문자열 목록을 실행하고, 잘못된 알파벳은 막는다."""
+    at = open_chapter(chapter)
+    at.sidebar.radio[1].set_value("자유 연습").run()
+    assert not at.exception, at.exception
+    table = results_table(at)
+    assert list(table["문자열"]) == ["λ", "ab", "ba"]
+    assert set(table["결과"]) == {"거부"}  # 종료 상태가 없으니 모두 거부
+    assert any("받아들이는 문자열: (없음)" in m.value for m in at.markdown)
+
+    at.text_area[0].set_value("ab\nac\n" + "a" * 60 + "\na b").run()
+    table = results_table(at)
+    assert list(table["결과"]) == ["거부", "실행 안 함", "실행 안 함", "실행 안 함"]
+    assert table["과정"].iloc[3] == "알파벳에 없는 글자: (빈칸)"
+
+    at.text_input[0].set_value("ab, c").run()
+    assert not at.exception, at.exception
+    assert any("한 글자" in m for m in messages(at))
+    assert results_table(at) is None
+
+
 # ---------- 정규 펌핑 게임 ----------
 
 

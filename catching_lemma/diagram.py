@@ -10,8 +10,13 @@ HIGHLIGHT = "#D85A30"
 FOREGROUND = {"light": "#31333F", "dark": "#E6E6E6", None: "#888780"}
 
 
-def _quote(name: str) -> str:
-    return '"' + name.replace('"', '\\"') + '"'
+def _quote(text: str) -> str:
+    """DOT의 큰따옴표 문자열. 역슬래시를 먼저, 큰따옴표를 그다음에 이스케이프한다.
+
+    순서가 바뀌면 큰따옴표 앞에 붙인 역슬래시까지 다시 이스케이프되어 문자열이 깨진다.
+    상태 이름과 전이 라벨 모두에 쓴다 (자유 연습에서는 알파벳에 어떤 한 글자 기호든 넣을 수 있다).
+    """
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def _edges(automaton: DFA | NFA):
@@ -66,7 +71,7 @@ def to_dot(
         # λ는 맨 뒤에 표시
         label = ",".join(sorted(syms, key=lambda s: (s == LAMBDA, s)))
         style = f', color="{HIGHLIGHT}", penwidth=2' if (src, dst) in highlighted_edges else ""
-        lines.append(f'  {_quote(src)} -> {_quote(dst)} [label="{label}"{style}];')
+        lines.append(f"  {_quote(src)} -> {_quote(dst)} [label={_quote(label)}{style}];")
 
     lines.append("}")
     return "\n".join(lines)

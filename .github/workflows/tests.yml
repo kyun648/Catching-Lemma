@@ -20,3 +20,21 @@ jobs:
         run: pip install -r requirements.txt
       - name: Run tests
         run: pytest -q
+
+  # requirements.txt의 최소 버전(streamlit>=1.61)에서도 확인한다.
+  # 위 작업은 최신 Streamlit을 설치하므로, 최소 버전에서만 생기는 문제(예: 화면 테스트의 AppTest 동작 차이)를 놓친다.
+  # 위 작업의 이름(브랜치 보호의 필수 검사 이름)을 바꾸지 않으려고 별도 작업으로 둔다.
+  pytest-min-streamlit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install dependencies (minimum Streamlit)
+        run: |
+          pip install -r requirements.txt
+          pip install "streamlit==1.61.0"
+          python -c "import streamlit; print(streamlit.__version__)"
+      - name: Run tests
+        run: pytest -q

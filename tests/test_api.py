@@ -6,6 +6,8 @@
 
 import ast
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -517,3 +519,81 @@ def test_cfl_analysis_played_is_optional_and_validated():
     for bad in ([0, 0, 2, 2], [0, 1, 1, 9], [0, 1, 1, True], "0112"):
         result = api.cfl_analysis("cfl-01", "aaabbbccc", 3, played=bad)
         assert result["ok"] is False and result["played"] is None and result["splits"] == []
+
+
+# ---------- 자유 연습 ----------
+
+
+def test_check_alphabet():
+    assert api.check_alphabet(["a", "b"]) is None
+    assert api.check_alphabet(["0", "1"]) is None
+    for bad in ([], ["ab"], ["a", "a"], [api.LAMBDA], [" "], list("abcdefg")):
+        assert api.check_alphabet(bad), bad
+
+
+def test_practice_report_lists_short_words_and_minimal_states():
+    odd_a = {"type": "dfa", "states": ["q0", "q1"], "alphabet": ["a", "b"], "start": "q0", "accept": ["q1"],
+             "transitions": {"q0": {"a": "q1", "b": "q0"}, "q1": {"a": "q0", "b": "q1"}}}
+    report = api.practice_report(odd_a)
+    assert not report["too_large"]
+    assert report["minimal_states"] == 2
+    assert report["accepted"][:3] == ["a", "ab", "ba"]  # 짧은 순, 같은 길이는 사전순
+    assert report["rejected"][:3] == ["", "b", "aa"]
+    assert all(api.run(odd_a, w)["accepted"] for w in report["accepted"])
+    assert not any(api.run(odd_a, w)["accepted"] for w in report["rejected"])
+
+
+def test_practice_report_for_nfa_and_empty_language():
+    ends_1 = {"type": "nfa", "states": ["p", "q"], "alphabet": ["0", "1"], "start": "p", "accept": ["q"],
+              "transitions": {"p": {"0": ["p"], "1": ["p", "q"]}}}
+    report = api.practice_report(ends_1)
+    assert report["accepted"][0] == "1" and report["minimal_states"] == 2
+    nothing = {"type": "dfa", "states": ["q"], "alphabet": list("abcdef"), "start": "q", "accept": [], "transitions": {}}
+    report = api.practice_report(nothing)
+    assert report["accepted"] == [] and len(report["rejected"]) == 8 and report["minimal_states"] == 1
+
+
+def test_practice_report_too_large_nfa():
+    """뒤에서 11번째 글자가 a인 NFA는 DFA로 바꾸면 상태가 2048개라 상한(2000)을 넘는다."""
+    n = 11
+    states = [f"q{i}" for i in range(n + 1)]
+    transitions = {"q0": {"a": ["q0", "q1"], "b": ["q0"]}}
+    for i in range(1, n):
+        transitions[f"q{i}"] = {"a": [f"q{i + 1}"], "b": [f"q{i + 1}"]}
+    nfa = {"type": "nfa", "states": states, "alphabet": ["a", "b"], "start": "q0", "accept": [f"q{n}"],
+           "transitions": transitions}
+    report = api.practice_report(nfa)
+    assert report["too_large"] and report["minimal_states"] is None
+
+
+def test_diagram_escapes_quotes_and_backslashes():
+    """자유 연습에서는 알파벳에 큰따옴표나 역슬래시도 들어올 수 있다. 상태 이름과 전이 라벨 모두 DOT 문자열로 이스케이프한다."""
+    machine = {"type": "dfa", "states": ["q0", "q\\", 'q"'], "alphabet": ['"', "\\", "a"], "start": "q0",
+               "accept": [], "transitions": {"q0": {'"': "q\\", "\\": "q\\", "a": 'q"'}}}
+    dot = api.diagram(machine)
+    assert '"q\\\\" [shape=circle]' in dot  # q\ → "q\\"
+    assert '"q\\"" [shape=circle]' in dot  # q" → "q\""
+    assert '[label="\\",\\\\"]' in dot  # 라벨 ",\ → "\",\\"
+    if shutil.which("dot"):  # Graphviz가 설치되어 있으면 실제로 그려서 문법 오류가 없는지도 확인
+        result = subprocess.run(["dot", "-Tsvg"], input=dot, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+
+
+def test_practice_report_looks_only_as_far_as_it_checks_everything():
+    """상한(5,000개) 안에 길이 L까지의 문자열이 전부 들어가는 L까지만 살펴보고, 그 L을 max_length로 알려준다."""
+    assert [api.practice_sample_length(n) for n in range(1, 7)] == [6, 6, 6, 5, 5, 4]
+    for n in range(1, 7):
+        length = api.practice_sample_length(n)
+        assert sum(n**k for k in range(length + 1)) <= api.PRACTICE_SAMPLE_WORDS
+    # 알파벳 a, b, c, d에서 dd로 시작하는 길이 6 문자열만 받는 DFA: 길이 5까지만 보므로 "길이 5 이하에는 없음"이 맞다
+    states = ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "dead"]
+    t = {s: {c: "dead" for c in "abcd"} for s in states}
+    t["s0"]["d"] = "s1"
+    t["s1"]["d"] = "s2"
+    for i in range(2, 6):
+        t[f"s{i}"] = {c: f"s{i + 1}" for c in "abcd"}
+    machine = {"type": "dfa", "states": states, "alphabet": list("abcd"), "start": "s0", "accept": ["s6"],
+               "transitions": t}
+    assert api.run(machine, "dddddd")["accepted"]
+    report = api.practice_report(machine)
+    assert report["max_length"] == 5 and report["accepted"] == []

@@ -1,0 +1,41 @@
+{
+  "id": "cfl-09",
+  "chapter": "cfl_pumping",
+  "title": "aⁿbᵏcⁿ⁺ᵏ",
+  "description": "a, b, c가 차례로 나오고, c의 개수가 a와 b의 개수를 합한 것과 같은 문자열의 언어예요. 정규 펌핑 게임의 pump-07과 같은 언어예요.",
+  "hint": "같은 언어가 정규 펌핑 게임(pump-07)에도 있어요.\n\n이번에는 vxy가 w의 앞쪽이 아니라 어디에나 올 수 있고, v와 y를 함께 펌핑해요. 정규 게임에서 통한 방법이 여기서도 통할까요?",
+  "hint_defend": "펌핑하면 v와 y가 같은 횟수만큼 함께 늘고 줄어요.\n\nc의 개수가 a와 b의 개수에 맞춰 함께 움직이려면 v와 y를 어디에 두어야 할까요?",
+  "context_free": true,
+  "language": {
+    "notation": "L = \\{\\, a^n b^k c^{n+k} \\mid n, k \\ge 0 \\,\\}",
+    "blocks": [
+      "a",
+      "b",
+      "c"
+    ],
+    "constraint": "n0 + n1 == n2",
+    "condition_text": "c의 개수가 a의 개수와 b의 개수의 합이다"
+  },
+  "m_values": [
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "examples": {
+    "accept": [
+      "",
+      "ac",
+      "bc",
+      "abcc",
+      "aabccc"
+    ],
+    "reject": [
+      "a",
+      "abc",
+      "acc",
+      "ca"
+    ]
+  }
+}
