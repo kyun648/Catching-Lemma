@@ -320,7 +320,8 @@ def practice_chapter(chapter: str) -> None:
                 else:
                     accepted, trace = trace_text(machine, word)
                     rows.append({"문자열": word or LAMBDA, "결과": "받아들임" if accepted else "거부", "과정": trace})
-            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+            # st.dataframe은 칸보다 긴 글자를 잘라서 보여주므로, 긴 실행 과정도 끝까지 보이도록 줄바꿈되는 st.table을 쓴다
+            st.table(pd.DataFrame(rows).set_index("문자열"))
             if cut:
                 st.caption(f"앞의 {PRACTICE_MAX_WORDS}개만 실행했어요.")
 
@@ -457,41 +458,97 @@ def scoreboard_html(game: dict, stage_title: str) -> str:
 
 
 def shots_done(game: dict) -> int:
-    return {"serve": 0, "receive": 1, "guard": 2, "smash": 3}.get(game["phase"], 4)
+    """탁구대에 그릴 공의 수. 포인트가 끝났는데 스매시가 막혔으면 막는 쪽이 받아넘기는 5번째 공까지 그린다."""
+    if game["phase"] in ("result", "done"):
+        return 4 if game["smash"]["landed"] else 5
+    return {"serve": 0, "receive": 1, "guard": 2, "smash": 3}[game["phase"]]
 
 
-def table_svg(game: dict) -> str:
-    """탁구대 SVG. 왼쪽이 Lemma 쪽, 오른쪽이 반박하는 쪽이다. 지금까지 친 공을 번호로 표시하고,
-    마지막 공은 경로를 따라 날아간다.
+# 탁구대 위 공의 경로 (위에서 내려다본 그림). 왼쪽 끝 x = 22, 오른쪽 끝 x = 658이 치는 자리이고, 탁구대는 x = 40 ~ 640.
+# 각 공은 (치는 자리, 튀는 자리들, 끝나는 자리). 다음 공은 앞 공이 끝난 자리에서 시작한다.
+# 1구 서브는 내 코트와 상대 코트에 한 번씩, 2구부터는 상대 코트에만 한 번 튄다.
+# 4구 스매시가 들어가면 상대 코트에 튄 뒤 탁구대 밖으로 나가고, 막히면 받아낸 뒤 5번째 공으로 넘긴다.
+SHOT_ROUTES = [
+    ((22, 160), [(190, 160), (470, 110)], (658, 100)),  # 1구 서브: 왼쪽 → 오른쪽
+    ((658, 100), [(200, 135)], (22, 128)),  # 2구 리시브: 오른쪽 → 왼쪽
+    ((22, 128), [(490, 150)], (658, 152)),  # 3구 수비: 왼쪽 → 오른쪽
+    ((658, 152), [(170, 95)], (22, 90)),  # 4구 스매시 (막힘): 오른쪽 → 왼쪽, 받아냄
+    ((22, 90), [(480, 80)], (658, 72)),  # 5번째 공: 받아넘김
+]
+SMASH_OUT_END = (2, 78)  # 4구 스매시가 들어가면 왼쪽 탁구대 밖으로 나간다
+SHOT_COLORS = ["#888780", "#7F77DD", "#888780", "#D85A30", "#7F77DD"]
+SHOT_SECONDS = [1.1, 0.8, 0.8, 0.6, 0.8]  # 공마다 날아가는 시간 (서브는 두 번 튀어서 조금 길다)
+
+
+def shot_route(n: int, landed: bool) -> tuple[tuple, list, tuple]:
+    start, bounces, end = SHOT_ROUTES[n]
+    if n == 3 and landed:
+        end = SMASH_OUT_END
+    return start, bounces, end
+
+
+def shot_path(start: tuple, bounces: list, end: tuple, flat: bool = False) -> str:
+    """치는 자리 → 튀는 자리들 → 끝나는 자리를 포물선(2차 베지어)으로 잇는다. 위로 볼록할수록 높이 뜬 공이다.
+
+    flat이면 낮고 빠른 공(스매시)으로 그린다.
+    """
+    points = [start, *bounces, end]
+    d = f"M{start[0]} {start[1]}"
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        lift = 45 if abs(x1 - x0) > 250 else 22  # 네트를 넘는 구간은 높게, 짧은 구간은 낮게
+        if flat:
+            lift //= 3
+        d += f" Q{(x0 + x1) / 2:.0f} {min(y0, y1) - lift} {x1} {y1}"
+    return d
+
+
+def table_svg(game: dict, animate_from: int = 0) -> str:
+    """탁구대 SVG. 왼쪽이 Lemma 쪽(깨는 쪽 역할) 또는 나(막는 쪽 역할), 오른쪽이 반박하는 쪽이다.
+
+    지금까지 친 공을 번호와 경로, 튄 자리로 표시한다. animate_from번째 공부터는 차례대로 날아가는 애니메이션으로 보여준다.
+    플레이어의 공과 컴퓨터의 응답이 한 번에 처리되어도(예: 리시브 → Lemma의 수비) 두 공이 순서대로 보이게 하려는 것이다.
+    이미 보여준 공은 다시 날리지 않는다 (화면이 다시 그려질 때마다 애니메이션이 반복되지 않게).
 
     st.html은 SVG를 걸러내므로 st.image로 보여준다. 이미지 안에서는 화면 테마 색을 쓸 수 없어서
-    글자는 밝은 테마와 어두운 테마 모두에서 보이는 회색으로 칠한다.
+    글자는 밝은 테마와 어두운 테마 모두에서 보이는 회색으로 칠한다. 애니메이션은 SVG 기본 기능(SMIL)이라 스크립트가 필요 없다.
     """
     role, shots = game["role"], shots_done(game)
     finished = game["phase"] in ("result", "done")
     landed = finished and game["smash"]["landed"]
+    animate_from = max(0, min(animate_from, shots))
 
-    points = [(130, 150), (430, 100), (230, 150), (510, 120)]
-    paths = [
-        "M130 150 Q240 40 430 100",
-        "M430 100 Q340 20 230 150",
-        "M230 150 Q330 60 510 120",
-        "M510 120 Q400 150 170 105" if landed else "M510 120 Q420 40 250 140",
-    ]
-    colors = ["#888780", "#7F77DD", "#888780", "#D85A30"]
     parts = []
+    begin = 0.0
     for n in range(shots):
-        dash = "" if n == shots - 1 else ' stroke-dasharray="3 3"'
-        parts.append(f'<path id="shot{n}" d="{paths[n]}" fill="none" stroke="{colors[n]}" stroke-width="1.5"{dash}/>')
-    for n in range(shots):
-        x, y = points[n]
-        parts.append(f'<circle cx="{x}" cy="{y}" r="11" fill="{colors[n]}" opacity="0.9"/>'
-                     f'<text x="{x}" y="{y + 4}" text-anchor="middle" font-family="sans-serif" font-size="12" '
-                     f'fill="white">{n + 1}</text>')
-    if shots:
-        # 마지막 공이 경로를 따라 날아가는 애니메이션 (SVG 기본 기능이라 스크립트가 필요 없다)
-        parts.append(f'<circle r="6" fill="#D85A30"><animateMotion dur="0.9s" fill="freeze">'
-                     f'<mpath href="#shot{shots - 1}"/></animateMotion></circle>')
+        start, bounces, end = shot_route(n, landed)
+        color = SHOT_COLORS[n]
+        animated = n >= animate_from
+        last = n == shots - 1
+        dash = "" if last else ' stroke-dasharray="3 3"'
+        # 애니메이션하는 공은 자기 차례가 되면 경로·번호·튄 자리가 나타난다
+        hidden = ' opacity="0"' if animated else ""
+        reveal = f'<set attributeName="opacity" to="1" begin="{begin:.2f}s" fill="freeze"/>' if animated else ""
+        parts.append(f'<path id="shot{n}" d="{shot_path(start, bounces, end, flat=n == 3)}" fill="none" stroke="{color}" '
+                     f'stroke-width="1.5"{dash}{hidden}>{reveal}</path>')
+        marks = "".join(f'<circle cx="{x}" cy="{y}" r="3.5" fill="none" stroke="{color}" stroke-width="1.5"/>'
+                        for x, y in bounces)
+        x, y = start
+        marks += (f'<circle cx="{x}" cy="{y}" r="11" fill="{color}" opacity="0.9"/>'
+                  f'<text x="{x}" y="{y + 4}" text-anchor="middle" font-family="sans-serif" font-size="12" '
+                  f'fill="white">{n + 1}</text>')
+        parts.append(f"<g{hidden}>{reveal}{marks}</g>")
+        if animated:
+            seconds = SHOT_SECONDS[n]
+            hide = "" if last else f'<set attributeName="visibility" to="hidden" begin="{begin + seconds:.2f}s"/>'
+            parts.append(f'<circle r="6" fill="#D85A30" visibility="hidden">'
+                         f'<set attributeName="visibility" to="visible" begin="{begin:.2f}s"/>{hide}'
+                         f'<animateMotion dur="{seconds}s" begin="{begin:.2f}s" fill="freeze">'
+                         f'<mpath href="#shot{n}"/></animateMotion></circle>')
+            begin += seconds
+    if shots and animate_from >= shots:
+        # 새로 친 공이 없으면 마지막 공을 끝난 자리에 멈춰 둔다
+        x, y = shot_route(shots - 1, landed)[2]
+        parts.append(f'<circle cx="{x}" cy="{y}" r="6" fill="#D85A30"/>')
 
     caption = ""
     if finished:
@@ -601,7 +658,7 @@ def play_break(game: dict, stage: dict, key: str) -> None:
         if submitted:
             received = api.pumping_receive(sid, template, m)
             if not received["ok"]:
-                st.error(f"폴트 — {received['error']}")
+                st.error(f"오류 — {received['error']}")
             else:
                 seed = random.randrange(2**31)
                 if kind == "pumping":
@@ -715,12 +772,13 @@ def play_defend(game: dict, stage: dict, key: str) -> None:
 
 
 def pumping_chapter() -> None:
-    """Pumping Rally 장(펌핑 게임). 본문 위쪽에 공통 규칙, 그 아래에 게임 종류(정규·문맥자유) 선택과 게임별 규칙을 둔다."""
+    """Pumping Rally 장(펌핑 게임). 사이드바에서 챕터 → 게임 종류(정규·문맥자유) → 스테이지 → 역할을 고르고,
+    본문 위쪽에 공통 규칙, 그 아래에 고른 게임의 규칙을 둔다."""
+    kind = KINDS[st.sidebar.radio("게임 종류", list(KINDS), key="pumping-kind")]
     st.header("Pumping Rally")
     st.caption("펌핑 보조정리를 탁구 랠리로 겨루는 게임")
     with st.expander("공통 규칙 (처음이라면 먼저 읽어보세요)", expanded=True):
         st.markdown(COMMON_RULES)
-    kind = KINDS[st.radio("게임", list(KINDS), horizontal=True, key="pumping-kind")]
     with st.container(border=True):
         st.markdown(KIND_RULES[kind])
     st.divider()
@@ -729,7 +787,7 @@ def pumping_chapter() -> None:
     stage = st.sidebar.selectbox(
         "스테이지", stages, format_func=lambda s: f"{s['id']} · {s['title']}", filter_mode=None
     )
-    role = ROLES[st.sidebar.radio("역할", list(ROLES))]
+    role = ROLES[st.sidebar.radio("역할", list(ROLES), key="pumping-role")]
     sid = stage["id"]
     key = f"{sid}-{role}-game"
     if key not in st.session_state:
@@ -748,7 +806,11 @@ def pumping_chapter() -> None:
             st.write(hint)
 
     st.html(scoreboard_html(game, stage["title"]))
-    st.image(table_svg(game), width="stretch")
+    # 지난번 화면 뒤로 새로 친 공만 날아가게 한다. 새 포인트가 시작되어 공 수가 줄면 처음부터 다시 센다.
+    shots = shots_done(game)
+    shown = game.get("shown_shots", 0)
+    st.image(table_svg(game, animate_from=shown if shown <= shots else 0), width="stretch")
+    game["shown_shots"] = shots
     shot_cards(game)
 
     if game["phase"] in ("result", "done"):

@@ -32,7 +32,7 @@ KINDS = {"pumping": "정규 펌핑 게임 (w = xyz)", "cfl_pumping": "문맥자�
 
 
 def open_game(kind: str, stage_id: str, role: str) -> AppTest:
-    """Pumping Rally 장을 열고 게임 종류(본문의 선택), 스테이지, 역할(사이드바)을 고른다."""
+    """Pumping Rally 장을 열고 사이드바에서 게임 종류, 스테이지, 역할을 고른다."""
     at = open_chapter(PUMPING_CHAPTER)
     at.radio(key="pumping-kind").set_value(KINDS[kind]).run()
     assert not at.exception, at.exception
@@ -40,7 +40,7 @@ def open_game(kind: str, stage_id: str, role: str) -> AppTest:
     # 일부 Streamlit 버전의 AppTest가 format_func(문자열)을 불러 TypeError가 난다.
     stages = api.list_pumping_stages(kind)
     at.sidebar.selectbox[0].set_value(next(s for s in stages if s["id"] == stage_id)).run()
-    at.sidebar.radio[1].set_value(role).run()
+    at.radio(key="pumping-role").set_value(role).run()
     assert not at.exception, at.exception
     return at
 
@@ -117,9 +117,28 @@ def test_design_chapter_grades_default_machine(chapter):
     assert any("반례" in t or "정답" in t for t in messages(at))
 
 
+DESIGN_STAGES = [(chapter, st["id"]) for chapter, key in [("1. DFA", "dfa"), ("2. NFA", "nfa")]
+                 for st in api.list_stages(key)]
+
+
+@pytest.mark.parametrize("chapter, stage_id", DESIGN_STAGES)
+def test_every_design_stage_opens_and_grades(chapter, stage_id):
+    """모든 DFA·NFA 스테이지(알파벳이 0, 1인 dfa-05 포함)가 열리고, 기본 입력을 채점하면 반례가 나온다."""
+    at = open_chapter(chapter)
+    stages = api.list_stages("dfa" if chapter == "1. DFA" else "nfa")
+    at.sidebar.selectbox[0].set_value(next(s for s in stages if s["id"] == stage_id)).run()
+    assert not at.exception, at.exception
+    button(at, "채점하기").click().run()
+    assert not at.exception, at.exception
+    assert any("반례" in t for t in messages(at))  # 기본 입력(전이 없음)은 어느 스테이지의 정답도 아니다
+
+
 def results_table(at: AppTest):
-    """자유 연습의 실행 결과 표 (전이표도 dataframe으로 잡히므로 열 이름으로 찾는다)."""
-    return next((d.value for d in at.dataframe if "문자열" in d.value.columns), None)
+    """자유 연습의 실행 결과 표 (긴 과정도 줄바꿈되도록 st.table로 그리고, 문자열을 행 이름으로 쓴다)."""
+    if not at.table:
+        return None
+    table = at.table[0].value
+    return table.reset_index() if table.index.name == "문자열" else table
 
 
 @pytest.mark.parametrize("chapter", ["1. DFA", "2. NFA"])

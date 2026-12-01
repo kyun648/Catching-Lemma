@@ -91,18 +91,18 @@ def test_both_role_hints(stage):
 
 
 def test_readme_example_stage_id_is_not_taken():
-    """README의 '언어 추가하기' 예시를 그대로 복사해도 기존 스테이지 id와 겹치지 않아야 한다."""
+    """README의 스테이지·언어 추가 예시(DFA·NFA와 펌핑 게임)를 그대로 복사해도 기존 스테이지 id와 겹치지 않아야 한다."""
     import json
     import re
     from pathlib import Path
 
     readme = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
     examples = [json.loads(block) for block in re.findall(r"```json\n(.*?)```", readme, re.S)]
-    pumping = [e for e in examples if e.get("chapter") == "pumping"]
-    assert pumping
-    taken = {s.id for s in STAGES} | {s.id for s in load_stages()}
-    for example in pumping:
-        assert example["id"] not in taken
+    with_id = [e for e in examples if "id" in e]
+    assert {e.get("chapter") for e in with_id} >= {"pumping", "nfa"}
+    taken = {s.id for s in load_pumping_stages(None)} | {s.id for s in load_stages()}
+    for example in with_id:
+        assert example["id"] not in taken, example["id"]
 
 
 @pytest.mark.parametrize("stage", STAGES, ids=lambda s: s.id)

@@ -5,11 +5,12 @@ import random
 from pathlib import Path
 
 from catching_lemma.engine.cfl_pumping import CFLSplit, cfl_receive_scores
-from catching_lemma.engine.pumping import Split, receive_scores
+from catching_lemma.engine.pumping import Split, analyze_splits, receive_scores
 from catching_lemma.engine.pumping_common import (
     BlockLanguage,
     ReceiveScore,
     choose_defense,
+    mistake_rate,
     pick_receive,
     winning_receives,
 )
@@ -86,3 +87,18 @@ def test_both_games_feed_the_same_receive_picker():
     for scores in (receive_scores(ANBN, 3), cfl_receive_scores(ANBN, 3)):
         assert all(isinstance(s, ReceiveScore) for s in scores)
         assert pick_receive(scores, random.Random(1), rate=0.0) is not None
+
+
+def test_no_mistakes_from_third_point():
+    """3포인트째(point = 2)부터는 실수 확률이 0이라, 수비는 언제나 가장 까다로운 코스, 리시브는 언제나 최선의 w다."""
+    splits = analyze_splits(ANBN, "aaabbb", 3)
+    scores = receive_scores(ANBN, 3)
+    for point in (2, 3, 4):
+        rate = mistake_rate(point)
+        assert rate == 0
+        for seed in range(200):
+            assert choose_defense(splits, random.Random(seed), random_rate=rate)[1] == "tough"
+            assert pick_receive(scores, random.Random(seed), rate).mode == "best"
+    # 1·2포인트에서는 실수가 실제로 나온다 (확률이 0보다 크다는 것만 확인)
+    modes = {choose_defense(splits, random.Random(seed), random_rate=mistake_rate(0))[1] for seed in range(200)}
+    assert modes == {"tough", "random"}
