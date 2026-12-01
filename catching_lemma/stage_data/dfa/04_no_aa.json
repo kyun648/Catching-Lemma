@@ -1,0 +1,56 @@
+{
+  "id": "dfa-04",
+  "chapter": "dfa",
+  "title": "aa를 포함하지 않음",
+  "description": "a가 두 번 연달아 나오지 않는 문자열만 받아들이는 DFA를 만드세요. (예: 빈 문자열, a, aba, babab는 받아들이고, aa, baab, abaa는 거부)",
+  "hint": "바로 앞 글자가 a였는지만 기억하면 돼요.\n\naa가 한 번이라도 나오면 그 뒤에 무엇이 와도 거부해야 하니, 한번 들어가면 나오지 않는 상태를 만들어보세요.",
+  "alphabet": [
+    "a",
+    "b"
+  ],
+  "examples": {
+    "accept": [
+      "",
+      "a",
+      "b",
+      "aba",
+      "babab"
+    ],
+    "reject": [
+      "aa",
+      "baab",
+      "abaa"
+    ]
+  },
+  "reference": {
+    "type": "dfa",
+    "states": [
+      "s",
+      "last_a",
+      "dead"
+    ],
+    "alphabet": [
+      "a",
+      "b"
+    ],
+    "start": "s",
+    "accept": [
+      "s",
+      "last_a"
+    ],
+    "transitions": {
+      "s": {
+        "a": "last_a",
+        "b": "s"
+      },
+      "last_a": {
+        "a": "dead",
+        "b": "s"
+      },
+      "dead": {
+        "a": "dead",
+        "b": "dead"
+      }
+    }
+  }
+}

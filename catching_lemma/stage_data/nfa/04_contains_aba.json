@@ -1,0 +1,71 @@
+{
+  "id": "nfa-04",
+  "chapter": "nfa",
+  "title": "aba를 포함",
+  "description": "어딘가에 aba가 들어 있는 문자열만 받아들이는 NFA를 만드세요. (예: aba, aaba, abab, babab는 받아들이고, 빈 문자열, ab, abba, bbaa는 거부)",
+  "hint": "aba가 어디서 시작될지 미리 알 필요가 없어요.\n\n시작 상태에서 기다리다가, a를 읽을 때 'aba가 여기서 시작된다'고 추측하고 다음 상태로 넘어가는 갈래를 만들어보세요. aba를 다 읽은 뒤에는 무엇이 와도 받아들이면 돼요.",
+  "alphabet": [
+    "a",
+    "b"
+  ],
+  "examples": {
+    "accept": [
+      "aba",
+      "aaba",
+      "abab",
+      "babab"
+    ],
+    "reject": [
+      "",
+      "ab",
+      "abba",
+      "bbaa"
+    ]
+  },
+  "reference": {
+    "type": "nfa",
+    "states": [
+      "q0",
+      "q1",
+      "q2",
+      "q3"
+    ],
+    "alphabet": [
+      "a",
+      "b"
+    ],
+    "start": "q0",
+    "accept": [
+      "q3"
+    ],
+    "transitions": {
+      "q0": {
+        "a": [
+          "q0",
+          "q1"
+        ],
+        "b": [
+          "q0"
+        ]
+      },
+      "q1": {
+        "b": [
+          "q2"
+        ]
+      },
+      "q2": {
+        "a": [
+          "q3"
+        ]
+      },
+      "q3": {
+        "a": [
+          "q3"
+        ],
+        "b": [
+          "q3"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "id": "dfa-06",
+  "chapter": "dfa",
+  "title": "a도 짝수 개, b도 짝수 개",
+  "description": "a의 개수와 b의 개수가 모두 짝수(0개 포함)인 문자열만 받아들이는 DFA를 만드세요. (예: 빈 문자열, aa, bb, abab, baab는 받아들이고, a, b, ab, aab는 거부)",
+  "hint": "a가 짝수인지와 b가 짝수인지를 동시에 기억해야 해요.\n\n두 가지 정보를 짝지으면 상태가 몇 개 필요할까요? dfa-02(a의 개수가 짝수)를 두 개 겹친다고 생각해보세요.",
+  "alphabet": [
+    "a",
+    "b"
+  ],
+  "examples": {
+    "accept": [
+      "",
+      "aa",
+      "bb",
+      "abab",
+      "aabb",
+      "baab"
+    ],
+    "reject": [
+      "a",
+      "b",
+      "ab",
+      "aab"
+    ]
+  },
+  "reference": {
+    "type": "dfa",
+    "states": [
+      "ee",
+      "eo",
+      "oe",
+      "oo"
+    ],
+    "alphabet": [
+      "a",
+      "b"
+    ],
+    "start": "ee",
+    "accept": [
+      "ee"
+    ],
+    "transitions": {
+      "ee": {
+        "a": "oe",
+        "b": "eo"
+      },
+      "eo": {
+        "a": "oo",
+        "b": "ee"
+      },
+      "oe": {
+        "a": "ee",
+        "b": "oo"
+      },
+      "oo": {
+        "a": "eo",
+        "b": "oe"
+      }
+    }
+  }
+}
