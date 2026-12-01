@@ -14,7 +14,7 @@ from dataclasses import asdict
 from functools import lru_cache
 
 from .diagram import to_dot
-from .engine import LAMBDA, MAX_DFA_STATES, NFA, TooManyStatesError, automaton_from_dict
+from .engine import LAMBDA, MAX_DFA_STATES, NFA, TooManyStatesError, automaton_from_dict, minimal_state_count
 from .engine.pumping import (
     analyze_splits,
     best_receives,
@@ -63,6 +63,12 @@ __all__ = [
     "grade",
     "to_dfa",
     "diagram",
+    "PRACTICE_MAX_SYMBOLS",
+    "check_alphabet",
+    "practice_report",
+    "practice_sample_length",
+    "PRACTICE_SAMPLE_LENGTH",
+    "PRACTICE_SAMPLE_WORDS",
     "SMASH_VALUES",
     "MAX_SERVE",
     "list_pumping_stages",
@@ -172,6 +178,75 @@ def to_dfa(machine: dict) -> dict | None:
         except TooManyStatesError:
             return None
     return automaton.to_dict()
+
+
+# ---------- 자유 연습 (스테이지 없이 기계 만들기) ----------
+
+PRACTICE_MAX_SYMBOLS = 6  # 자유 연습에서 정할 수 있는 입력 기호 수의 상한 (짧은 문자열 예시를 찾는 계산량 때문)
+PRACTICE_SAMPLE_LENGTH = 6  # 받아들이는·거부하는 문자열 예시를 찾는 최대 길이
+PRACTICE_SAMPLE_WORDS = 5000  # 예시를 찾을 때 살펴보는 문자열 수의 상한. 이 안에 전부 드는 길이까지만 살펴본다
+
+
+def check_alphabet(symbols: list[str]) -> str | None:
+    """자유 연습에서 플레이어가 정한 알파벳을 확인한다. 쓸 수 있으면 None, 아니면 이유."""
+    if not symbols:
+        return "알파벳에 기호를 하나 이상 적어주세요 (예: a, b)."
+    if len(symbols) > PRACTICE_MAX_SYMBOLS:
+        return f"기호는 {PRACTICE_MAX_SYMBOLS}개까지 정할 수 있어요."
+    if len(set(symbols)) != len(symbols):
+        return "같은 기호가 두 번 이상 있어요."
+    for sym in symbols:
+        if not isinstance(sym, str) or len(sym) != 1 or sym.isspace():
+            return f"기호 '{sym}'는 한 글자여야 해요 (예: a, b, 0, 1)."
+        if sym == LAMBDA:
+            return f"{LAMBDA}는 빈 문자열을 나타내는 기호라서 알파벳에 넣을 수 없어요."
+    return None
+
+
+def practice_report(machine: dict) -> dict:
+    """자유 연습용 요약. 호출 전에 is_valid(machine)를 확인할 것.
+
+    {"too_large": bool, "minimal_states": int | None,
+     "accepted": [str, ...], "rejected": [str, ...], "max_length": int}
+
+    minimal_states는 같은 언어를 받아들이는 완전한 최소 DFA의 상태 수다.
+    accepted·rejected는 길이 max_length 이하에서 짧은 순(같은 길이는 사전순)으로 찾은 예시이고, 각각 최대 8개다.
+    max_length는 그 길이까지의 문자열 전체가 PRACTICE_SAMPLE_WORDS개 안에 드는 가장 긴 길이(PRACTICE_SAMPLE_LENGTH 이하)라서,
+    목록이 비어 있으면 길이 max_length 이하에는 정말로 그런 문자열이 없다 (기호 1~3개는 6, 4·5개는 5, 6개는 4).
+    NFA를 DFA로 바꾸다가 상태가 MAX_DFA_STATES개를 넘으면 too_large가 True이고 나머지는 비어 있다.
+    """
+    automaton = automaton_from_dict(machine)
+    try:
+        dfa = automaton.to_dfa() if isinstance(automaton, NFA) else automaton
+    except TooManyStatesError:
+        return {"too_large": True, "minimal_states": None, "accepted": [], "rejected": [],
+                "max_length": PRACTICE_SAMPLE_LENGTH}
+    limit = 8
+    symbols = sorted(dfa.alphabet)
+    max_length = practice_sample_length(len(symbols))
+    accepted: list[str] = []
+    rejected: list[str] = []
+    words = [""]
+    for length in range(max_length + 1):
+        if len(accepted) >= limit and len(rejected) >= limit:
+            break
+        if length:
+            words = [w + sym for w in words for sym in symbols]
+        for word in words:
+            target = accepted if dfa.accepts(word) else rejected
+            if len(target) < limit:
+                target.append(word)
+    return {"too_large": False, "minimal_states": minimal_state_count(dfa), "accepted": accepted,
+            "rejected": rejected, "max_length": max_length}
+
+
+def practice_sample_length(symbol_count: int) -> int:
+    """길이 0부터 이 길이까지의 문자열 전체가 PRACTICE_SAMPLE_WORDS개 안에 드는 가장 긴 길이 (PRACTICE_SAMPLE_LENGTH 이하)."""
+    total, length = 1, 0  # 길이 0: 빈 문자열 하나
+    while length < PRACTICE_SAMPLE_LENGTH and total + symbol_count ** (length + 1) <= PRACTICE_SAMPLE_WORDS:
+        length += 1
+        total += symbol_count**length
+    return length
 
 
 def diagram(machine: dict, counterexample: str | None = None, theme: str | None = None) -> str:

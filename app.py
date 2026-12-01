@@ -13,6 +13,8 @@ import streamlit as st
 from catching_lemma import api
 from catching_lemma.api import LAMBDA
 
+SMASH_TEXT = ", ".join(map(str, api.SMASH_VALUES))  # 컴퓨터가 시험하는 i. 안내 문장은 모두 이 값으로 만든다
+
 CHAPTERS = {
     "1. DFA": "dfa",
     "2. NFA": "nfa",
@@ -33,7 +35,14 @@ def theme_type() -> str | None:
 
 
 def show_word(word: str) -> str:
-    return f"{LAMBDA} (빈 문자열)" if word == "" else f"`{word}`"
+    if word == "":
+        return f"{LAMBDA} (빈 문자열)"
+    # 문자열에 백틱이 있으면 코드 표시가 깨지므로 이스케이프한 일반 글자로 보여준다 (자유 연습에서는 알파벳에 들어올 수 있다)
+    return md_escape(word) if "`" in word else f"`{word}`"
+
+
+def word_list(words: list[str]) -> str:
+    return ", ".join(show_word(w) for w in words) if words else "(없음)"
 
 
 def show_path(path: list) -> str:
@@ -78,7 +87,7 @@ def build_dfa(stage: dict, key: str) -> dict:
     table = pd.DataFrame("", index=states, columns=alphabet)
     edited = st.data_editor(
         table,
-        key=f"{key}-table-{','.join(states)}",
+        key=f"{key}-table-{','.join(states)}-{','.join(alphabet)}",
         width="stretch",
         column_config={
             sym: st.column_config.SelectboxColumn(sym, options=states) for sym in alphabet
@@ -105,7 +114,7 @@ def build_nfa(stage: dict, key: str) -> dict:
     table = pd.DataFrame("", index=states, columns=columns)
     edited = st.data_editor(
         table,
-        key=f"{key}-table-{','.join(states)}",
+        key=f"{key}-table-{','.join(states)}-{','.join(alphabet)}",
         width="stretch",
         column_config={sym: st.column_config.TextColumn(sym) for sym in columns},
     )
@@ -124,9 +133,20 @@ def build_nfa(stage: dict, key: str) -> dict:
 # ---------- 결과 화면 ----------
 
 
+MARKDOWN_SPECIAL = set("\\`*_{}[]<>()#+-.!|~$")
+
+
+def md_escape(text: str) -> str:
+    """사용자가 정한 이름·기호가 들어간 문장을 Markdown으로 보여줄 때, 서식 기호로 읽히지 않게 한다.
+
+    예: 알파벳 기호 \\가 든 "'\\'를 읽을 때"는 그대로 보내면 \\'가 이스케이프로 읽혀 역슬래시가 사라진다.
+    """
+    return "".join("\\" + ch if ch in MARKDOWN_SPECIAL else ch for ch in text)
+
+
 def show_issues(machine: dict) -> None:
     for issue in api.validate(machine):
-        (st.error if issue["level"] == "error" else st.warning)(issue["message"])
+        (st.error if issue["level"] == "error" else st.warning)(md_escape(issue["message"]))
 
 
 def trace_text(machine: dict, word: str) -> tuple[bool, str]:
@@ -171,7 +191,13 @@ def show_result(result: dict, machine: dict) -> None:
 # ---------- 챕터 ----------
 
 
+PRACTICE_MODES = ["스테이지", "자유 연습"]
+
+
 def stage_chapter(chapter: str) -> None:
+    if st.sidebar.radio("연습 방식", PRACTICE_MODES, key=f"{chapter}-mode") == "자유 연습":
+        practice_chapter(chapter)
+        return
     stages = api.list_stages(chapter)
     stage = st.sidebar.selectbox(
         "스테이지", stages, format_func=lambda s: f"{s['id']} · {s['title']}", filter_mode=None
@@ -222,16 +248,101 @@ def stage_chapter(chapter: str) -> None:
                 st.caption("겹원은 종료 상태, 주황색 화살표는 반례를 실행한 경로예요.")
 
         if chapter == "nfa" and can_grade:
-            with st.expander("DFA로 바꾸면 (부분집합 구성)"):
-                dfa = api.to_dfa(machine)
-                if dfa is None:
-                    st.warning(too_large_message())
-                    return
-                st.caption(
-                    f"NFA 상태들의 집합 하나하나가 DFA의 상태가 돼요. 도달 가능한 집합만 만들었더니 {len(dfa['states'])}개예요. "
-                    "빈 집합(∅)으로 가는 전이는 그리지 않았어요."
-                )
-                st.graphviz_chart(api.diagram(dfa, theme=theme_type()))
+            show_subset_construction(machine)
+
+
+def show_subset_construction(machine: dict) -> None:
+    """NFA를 부분집합 구성으로 바꾼 DFA를 펼침 상자에 그린다."""
+    with st.expander("DFA로 바꾸면 (부분집합 구성)"):
+        dfa = api.to_dfa(machine)
+        if dfa is None:
+            st.warning(too_large_message())
+            return
+        st.caption(
+            f"NFA 상태들의 집합 하나하나가 DFA의 상태가 돼요. 도달 가능한 집합만 만들었더니 {len(dfa['states'])}개예요. "
+            "빈 집합(∅)으로 가는 전이는 그리지 않았어요."
+        )
+        st.graphviz_chart(api.diagram(dfa, theme=theme_type()))
+
+
+PRACTICE_MAX_WORDS = 20  # 자유 연습에서 한 번에 실행하는 문자열 수
+PRACTICE_MAX_WORD_LENGTH = 50  # 자유 연습에서 실행하는 문자열 하나의 최대 길이
+
+
+def practice_words(text: str) -> tuple[list[str], bool]:
+    """한 줄에 하나씩 적은 문자열 목록. λ 한 글자만 적은 줄은 빈 문자열이다. 빈 줄은 건너뛴다.
+
+    (문자열 목록, 개수 상한을 넘어서 잘랐는지)를 돌려준다.
+    """
+    lines = [line.strip() for line in str(text).splitlines() if line.strip()]
+    words = ["" if line == LAMBDA else line for line in lines]
+    return words[:PRACTICE_MAX_WORDS], len(words) > PRACTICE_MAX_WORDS
+
+
+def practice_chapter(chapter: str) -> None:
+    """자유 연습: 스테이지 없이 알파벳과 기계를 직접 정하고, 문자열을 실행하거나 언어의 모양을 살펴본다."""
+    key = f"{chapter}-free"
+    name = "NFA" if chapter == "nfa" else "DFA"
+    st.subheader(f"자유 연습 ({name})")
+    st.write(
+        "스테이지 없이 원하는 기계를 만들고, 문자열을 넣어서 어떻게 움직이는지 확인해요. 알파벳도 직접 정할 수 있어요."
+    )
+    alphabet = parse_names(
+        st.text_input("알파벳 (쉼표로 구분, 한 글자씩)", value="a, b", key=f"{key}-alphabet")
+    )
+    error = api.check_alphabet(alphabet)
+    if error:
+        st.error(error)
+        return
+
+    left, right = st.columns([1, 1])
+    with left:
+        stage = {"alphabet": alphabet}
+        machine = build_nfa(stage, key) if chapter == "nfa" else build_dfa(stage, key)
+        show_issues(machine)
+        valid = api.is_valid(machine)
+
+        text = st.text_area(
+            f"실행할 문자열 (한 줄에 하나, 빈 문자열은 {LAMBDA})",
+            value=f"{LAMBDA}\nab\nba",
+            key=f"{key}-words",
+        )
+        words, cut = practice_words(text)
+        if valid and words:
+            rows = []
+            for word in words:
+                unknown = sorted(set(word) - set(alphabet))
+                if len(word) > PRACTICE_MAX_WORD_LENGTH:
+                    rows.append({"문자열": word[:20] + "…", "결과": "실행 안 함", "과정": f"{PRACTICE_MAX_WORD_LENGTH}글자까지만 실행해요."})
+                elif unknown:
+                    shown = ", ".join("(빈칸)" if ch.isspace() else ch for ch in unknown)
+                    rows.append({"문자열": word, "결과": "실행 안 함", "과정": f"알파벳에 없는 글자: {shown}"})
+                else:
+                    accepted, trace = trace_text(machine, word)
+                    rows.append({"문자열": word or LAMBDA, "결과": "받아들임" if accepted else "거부", "과정": trace})
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+            if cut:
+                st.caption(f"앞의 {PRACTICE_MAX_WORDS}개만 실행했어요.")
+
+    with right:
+        if machine["states"]:
+            st.graphviz_chart(api.diagram(machine, theme=theme_type()))
+            st.caption("겹원은 종료 상태예요.")
+        if not valid:
+            return
+        report = api.practice_report(machine)
+        if report["too_large"]:
+            st.warning(too_large_message())
+            return
+        st.markdown("**이 기계가 받아들이는 언어**")
+        st.markdown(f"- 받아들이는 문자열: {word_list(report['accepted'])}")
+        st.markdown(f"- 거부하는 문자열: {word_list(report['rejected'])}")
+        st.caption(
+            f"길이 {report['max_length']} 이하의 문자열을 모두 살펴보고 짧은 순으로 골랐어요 (기호가 많으면 살펴보는 길이가 짧아져요). "
+            f"같은 언어를 받아들이는 최소 DFA는 상태 {report['minimal_states']}개예요 (빠진 전이를 채운 완전한 DFA 기준)."
+        )
+        if chapter == "nfa":
+            show_subset_construction(machine)
 
 
 # ---------- 펌핑 게임 (탁구 4구 랠리) ----------
@@ -271,14 +382,14 @@ Lemma가 무엇을 주장하는지는 아래 게임별 규칙에 있어요.
 **컴퓨터**
 - 컴퓨터는 최선의 수를 두지만, 처음 두 포인트에서는 가끔 실수해요 (1포인트 20%, 2포인트 10%).
 - 3포인트부터는 실수하지 않아요. 그래서 컴퓨터의 실수만으로는 이길 수 없어요.
-- 막는 쪽에서 컴퓨터는 $i = 0, 2, 3, 4, 5$를 시험해요. 모두 $L$ 안이면 막은 거예요.
+- 막는 쪽에서 컴퓨터는 $i = SMASH_LIST$를 시험해요. 모두 $L$ 안이면 막은 거예요.
 
 **입력과 정답**
 - 깨는 쪽의 $w$는 블록 형태로 적어요: `a^m b^m`, `a^(2m) b^m`, `a^(m*m)`.
 - 지수에는 $m$과 정수, `+ - *`, 괄호를 쓸 수 있어요.
 - 깨는 쪽에서 진짜로 이기는 리시브는 **Lemma가 어떤 코스로 수비해도** 스매시가 들어가는 리시브예요.
 - 이 언어가 정규(문맥자유) 언어인지는 경기가 끝나면 알려줘요.
-"""
+""".replace("SMASH_LIST", SMASH_TEXT)
 
 KIND_RULES = {
     "pumping": """
@@ -685,7 +796,7 @@ def show_point_result(game: dict) -> None:
     else:
         best = game["best"]
         if not sm["landed"]:
-            st.success(f"수비 성공 — 컴퓨터가 i = 0, 2, 3, 4, 5 중 어떤 i로 쳐도 ${pumped_name(kind, 'i')}$가 L 안이에요. 득점!")
+            st.success(f"수비 성공 — 컴퓨터가 i = {SMASH_TEXT} 중 어떤 i로 쳐도 ${pumped_name(kind, 'i')}$가 L 안이에요. 득점!")
         else:
             st.error(f"컴퓨터의 스매시 — $i = {sm['i']}$일 때 ${pumped_name(kind, sm['i'])}$ = {mono(sm['pumped'])} 는 L 밖이에요. 실점.")
             if blockable:
@@ -835,7 +946,7 @@ def show_game_end(game: dict, sid: str) -> None:
             st.info(f"이 언어는 {verdict} 컴퓨터가 최선으로 리시브하면 어떤 수비로도 막을 수 없어요. "
                     f"이게 펌핑 보조정리로 {claim}가 아님을 보이는 원리예요. 깨는 쪽으로 이기면 "
                     + ("증명문을" if kind == "pumping" else "경우별 정리 표를") + " 볼 수 있어요.")
-        st.caption("컴퓨터는 i = 0, 2, 3, 4, 5만 시험해요. '막았다'는 판정은 이 범위 안에서의 확인이에요.")
+        st.caption(f"컴퓨터는 i = {SMASH_TEXT}만 시험해요. '막았다'는 판정은 이 범위 안에서의 확인이에요.")
     with st.expander("경기 기록"):
         st.dataframe(pd.DataFrame(game["log"]), hide_index=True, width="stretch")
 
