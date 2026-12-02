@@ -1,0 +1,76 @@
+{
+  "id": "tm-01",
+  "chapter": "tm",
+  "title": "a의 개수가 짝수",
+  "description": "a가 짝수 개 들어 있는 문자열을 받아들이는 튜링 기계를 만드세요. 교재의 정의처럼 빈 문자열은 따지지 않아요. (예: b, aa, abab, bb는 받아들이고, a, ab, aaa는 거부)",
+  "hint": "테이프에 쓸 필요 없이, 읽은 글자를 그대로 두고 오른쪽(R)으로만 가도 돼요.\n\n입력이 끝나면 빈칸(□)이 나와요. 그때의 상태가 '지금까지 a가 짝수 개'라면 종료 상태로 가세요.",
+  "alphabet": [
+    "a",
+    "b"
+  ],
+  "examples": {
+    "accept": [
+      "b",
+      "aa",
+      "abab",
+      "bb"
+    ],
+    "reject": [
+      "a",
+      "ab",
+      "aaa"
+    ]
+  },
+  "reference": {
+    "type": "tm",
+    "states": [
+      "even",
+      "odd",
+      "done"
+    ],
+    "alphabet": [
+      "a",
+      "b"
+    ],
+    "tape_alphabet": [
+      "a",
+      "b",
+      "□"
+    ],
+    "start": "even",
+    "accept": [
+      "done"
+    ],
+    "transitions": {
+      "even": {
+        "a": [
+          "odd",
+          "a",
+          "R"
+        ],
+        "b": [
+          "even",
+          "b",
+          "R"
+        ],
+        "□": [
+          "done",
+          "□",
+          "R"
+        ]
+      },
+      "odd": {
+        "a": [
+          "even",
+          "a",
+          "R"
+        ],
+        "b": [
+          "odd",
+          "b",
+          "R"
+        ]
+      }
+    }
+  }
+}

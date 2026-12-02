@@ -89,11 +89,26 @@ def play_defend(at: AppTest, stage_id: str, m: int, guard) -> list[str]:
 # ---------- 시작과 설계 장 ----------
 
 
-def test_app_starts_with_three_chapters():
+def test_app_starts_with_four_chapters():
     at = AppTest.from_file(APP, default_timeout=60)
     at.run()
     assert not at.exception, at.exception
-    assert at.sidebar.radio[0].options == ["1. DFA", "2. NFA", PUMPING_CHAPTER]
+    assert at.sidebar.radio[0].options == ["1. DFA", "2. NFA", PUMPING_CHAPTER, "4. 튜링 기계"]
+
+
+@pytest.mark.parametrize("stage_id, first_counterexample", [("tm-01", "b"), ("tm-02", "ab"), ("tm-03", "abc")])
+def test_tm_chapter_grades_and_runs(stage_id, first_counterexample):
+    """튜링 기계 장: 기본 입력(상태 q0, q1, 전이 없음)은 아무것도 받아들이지 않으므로, 가장 짧은 받아들일 문자열이 반례다.
+    반례가 나오면 '문자열 직접 실행해보기'에 그 문자열이 채워지고 실행 결과(멈춤)가 보인다."""
+    at = open_chapter("4. 튜링 기계")
+    stages = api.list_stages("tm")
+    at.sidebar.selectbox[0].set_value(next(s for s in stages if s["id"] == stage_id)).run()
+    assert not at.exception, at.exception
+    button(at, "채점하기").click().run()
+    assert not at.exception, at.exception
+    texts = messages(at)
+    assert any(f"반례: `{first_counterexample}`" in t and "받아들여야" in t for t in texts)
+    assert any("거부 (종료 상태가 아닌 곳에서 멈춤)" in m.value for m in at.markdown)
 
 
 def test_pumping_chapter_shows_common_rules_then_kind_rules():
@@ -131,6 +146,69 @@ def test_every_design_stage_opens_and_grades(chapter, stage_id):
     button(at, "채점하기").click().run()
     assert not at.exception, at.exception
     assert any("반례" in t for t in messages(at))  # 기본 입력(전이 없음)은 어느 스테이지의 정답도 아니다
+
+
+EVEN_A = {"type": "dfa", "states": ["even", "odd"], "alphabet": ["a", "b"], "start": "even", "accept": ["even"],
+          "transitions": {"even": {"a": "odd", "b": "even"}, "odd": {"a": "even", "b": "odd"}}}
+
+
+def test_loaded_machine_fills_editor_and_grades_correct():
+    """불러온 기계(업로드 파일을 api.load_machine으로 확인한 결과)가 상태·시작·종료·전이표에 그대로 들어가서 채점된다.
+
+    AppTest는 파일 업로드를 흉내 낼 수 없어서, 업로드가 확인을 마친 뒤 넣어두는 '{key}-pending' 값으로 시험한다.
+    """
+    at = open_chapter("1. DFA")
+    stages = api.list_stages("dfa")
+    at.sidebar.selectbox[0].set_value(next(s for s in stages if s["id"] == "dfa-02")).run()
+    loaded = api.load_machine(api.machine_json(EVEN_A), "dfa", ["a", "b"])
+    assert loaded["ok"]
+    at.session_state["dfa-02-pending"] = loaded["machine"]
+    at.run()
+    assert not at.exception, at.exception
+    assert at.text_input[0].value == "even, odd"
+    button(at, "채점하기").click().run()
+    assert any("정답이에요" in t for t in messages(at))
+
+
+def test_loaded_machine_is_forgotten_after_leaving_the_stage():
+    """다른 스테이지에 다녀오면 입력칸이 기본값으로 돌아가므로, 예전에 불러온 기계도 다시 채워지면 안 된다.
+
+    상태 이름이 기본값과 같은 q0, q1인 기계로 시험한다 (되살아나기 가장 쉬운 경우).
+    """
+    at = open_chapter("1. DFA")
+    stages = api.list_stages("dfa")
+
+    def pick(stage_id):
+        at.sidebar.selectbox[0].set_value(next(s for s in stages if s["id"] == stage_id)).run()
+
+    pick("dfa-02")
+    q0q1 = {**EVEN_A, "states": ["q0", "q1"], "start": "q0", "accept": ["q0"],
+            "transitions": {"q0": {"a": "q1", "b": "q0"}, "q1": {"a": "q0", "b": "q1"}}}
+    at.session_state["dfa-02-pending"] = api.load_machine(api.machine_json(q0q1), "dfa", ["a", "b"])["machine"]
+    at.run()
+    assert at.multiselect[0].value == ["q0"]  # 불러온 직후에는 채워짐
+    pick("dfa-01")
+    pick("dfa-02")
+    assert not at.exception, at.exception
+    assert at.text_input[0].value == "q0, q1" and at.multiselect[0].value == []
+    button(at, "채점하기").click().run()
+    assert any("반례" in t for t in messages(at))  # 빈 편집기로 채점됨
+
+
+def test_loaded_machine_sets_practice_alphabet():
+    """자유 연습에서 불러오면 알파벳 입력칸도 파일의 알파벳으로 바뀐다."""
+    at = open_chapter("2. NFA")
+    at.sidebar.radio[1].set_value("자유 연습").run()
+    machine = {"type": "nfa", "states": ["p", "q"], "alphabet": ["0", "1"], "start": "p", "accept": ["q"],
+               "transitions": {"p": {"0": ["p"], "1": ["p", "q"]}}}
+    loaded = api.load_machine(api.machine_json(machine), "nfa")
+    assert loaded["ok"]
+    at.session_state["nfa-free-pending"] = loaded["machine"]
+    at.run()
+    assert not at.exception, at.exception
+    assert at.text_input[0].value == "0, 1"
+    assert at.text_input[1].value == "p, q"
+    assert any("받아들이는 문자열: `1`" in m.value for m in at.markdown)  # 1로 끝나는 문자열을 받는 기계가 그대로 들어감
 
 
 def results_table(at: AppTest):
@@ -173,6 +251,7 @@ def test_regular_break_wins_with_anbn():
     assert any("스테이지 클리어" in t for t in texts)
     assert any("정규 언어가 아니에요" in t for t in texts)
     assert any("기록지 → 증명문" in m.value for m in at.markdown)
+    assert len(at.get("download_button")) == 1  # 경기 기록 내려받기 (내용은 test_api의 pumping_game_record 테스트가 확인)
 
 
 def test_regular_defend_wins_on_even_a():

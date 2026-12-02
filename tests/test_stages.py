@@ -1,11 +1,13 @@
 import pytest
 
-from catching_lemma.engine import DFA, NFA
+from catching_lemma.engine import BLANK, DFA, NFA, TM
+from catching_lemma.engine.tm import TM_CHECK_STEPS, check_words
 from catching_lemma.stages import grade, load_stages
 
 STAGES = load_stages()
 DFA_STAGES = [s for s in STAGES if s.chapter == "dfa"]
 NFA_STAGES = [s for s in STAGES if s.chapter == "nfa"]
+TM_STAGES = [s for s in STAGES if s.chapter == "tm"]
 
 
 def test_stages_exist():
@@ -107,3 +109,29 @@ def test_too_large_nfa_is_not_graded():
     assert result.too_large
     assert not result.correct
     assert result.counterexample is None
+
+
+# ---------- 튜링 기계 스테이지 ----------
+
+
+@pytest.mark.parametrize("stage", TM_STAGES, ids=lambda s: s.id)
+def test_tm_reference_halts_on_every_checked_word(stage):
+    """채점은 정답 기계의 판정을 기준으로 하므로, 확인하는 모든 문자열에서 정답 기계가 단계 상한 안에 멈춰야 한다."""
+    for word in check_words(stage.alphabet):
+        assert stage.reference.accepts(word, TM_CHECK_STEPS) is not None, word
+
+
+def test_tm_stages_exist():
+    assert [s.id for s in TM_STAGES] == ["tm-01", "tm-02", "tm-03"]
+
+
+def test_wrong_tm_answer_gives_counterexample():
+    """aⁿbⁿ에 'a 다음 b'만 확인하는 틀린 기계 (개수를 세지 않음)."""
+    stage = next(s for s in TM_STAGES if s.id == "tm-02")
+    wrong = TM.from_dict({"type": "tm", "states": ["q0", "q1", "acc"], "alphabet": ["a", "b"], "start": "q0",
+                          "accept": ["acc"],
+                          "transitions": {"q0": {"a": ["q0", "a", "R"], "b": ["q1", "b", "R"]},
+                                          "q1": {"b": ["q1", "b", "R"], BLANK: ["acc", BLANK, "R"]}}})
+    result = grade(stage, wrong)
+    # 가장 짧은 반례는 b: a가 0개여도 받아들인다 (n ≥ 1이어야 함)
+    assert not result.correct and result.counterexample == "b" and result.expected is False

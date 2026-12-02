@@ -1,8 +1,8 @@
-"""DFA·NFA를 Graphviz DOT 문자열로 바꾼다. Streamlit의 st.graphviz_chart가 브라우저에서 그려준다."""
+"""DFA·NFA·튜링 기계를 Graphviz DOT 문자열로 바꾼다. Streamlit의 st.graphviz_chart가 브라우저에서 그려준다."""
 
 from __future__ import annotations
 
-from .engine import DFA, LAMBDA, NFA
+from .engine import DFA, LAMBDA, NFA, TM
 
 HIGHLIGHT = "#D85A30"
 # 글자·테두리·화살표 색. 배경은 투명하므로 화면 테마에 맞춘다.
@@ -19,8 +19,17 @@ def _quote(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _edges(automaton: DFA | NFA):
-    """(출발, 기호, 도착) 목록. DFA는 도착이 하나, NFA는 목록이다."""
+def _edges(automaton: DFA | NFA | TM):
+    """(출발, 라벨, 도착) 목록. DFA는 도착이 하나, NFA는 목록이다.
+
+    튜링 기계는 교재처럼 '읽은 기호 ; 쓸 기호, 이동'을 라벨로 쓴다 (예: a ; x, R).
+    """
+    if isinstance(automaton, TM):
+        for src, row in automaton.transitions.items():
+            for sym, move in row.items():
+                if isinstance(move, tuple) and len(move) == 3:
+                    yield src, f"{sym} ; {move[1]}, {move[2]}", move[0]
+        return
     for src, row in automaton.transitions.items():
         for sym, dst in row.items():
             for d in dst if isinstance(dst, list) else [dst]:
@@ -28,7 +37,7 @@ def _edges(automaton: DFA | NFA):
 
 
 def to_dot(
-    automaton: DFA | NFA,
+    automaton: DFA | NFA | TM,
     highlight_path: list | None = None,
     highlight_states: set | frozenset | None = None,
     theme: str | None = None,
@@ -68,10 +77,13 @@ def to_dot(
             merged.setdefault((src, dst), []).append(sym)
 
     for (src, dst), syms in merged.items():
-        # λ는 맨 뒤에 표시
-        label = ",".join(sorted(syms, key=lambda s: (s == LAMBDA, s)))
+        # λ는 맨 뒤에 표시. 튜링 기계의 라벨은 길어서 한 줄에 하나씩 쓴다
+        separator = "\n" if isinstance(automaton, TM) else ","
+        label = separator.join(sorted(syms, key=lambda s: (s == LAMBDA, s)))
         style = f', color="{HIGHLIGHT}", penwidth=2' if (src, dst) in highlighted_edges else ""
-        lines.append(f"  {_quote(src)} -> {_quote(dst)} [label={_quote(label)}{style}];")
+        # 줄바꿈은 DOT의 줄바꿈 표기(역슬래시 n)로 바꾼다. 사용자 기호의 역슬래시는 _quote가 먼저 이스케이프했다
+        quoted = _quote(label).replace("\n", "\\n")
+        lines.append(f"  {_quote(src)} -> {_quote(dst)} [label={quoted}{style}];")
 
     lines.append("}")
     return "\n".join(lines)

@@ -9,12 +9,24 @@
 
 from __future__ import annotations
 
+import json
 import random
 from dataclasses import asdict
 from functools import lru_cache
 
 from .diagram import to_dot
-from .engine import LAMBDA, MAX_DFA_STATES, NFA, TooManyStatesError, automaton_from_dict, minimal_state_count
+from .engine import (
+    BLANK,
+    LAMBDA,
+    MAX_DFA_STATES,
+    MAX_TM_STEPS,
+    NFA,
+    TM,
+    TooManyStatesError,
+    automaton_from_dict,
+    minimal_state_count,
+)
+from .engine.tm import TM_CHECK_STEPS
 from .engine.pumping import (
     analyze_splits,
     best_receives,
@@ -54,6 +66,10 @@ from .stages import MAX_SERVE, PumpingStage, Stage, grade as _grade, load_pumpin
 
 __all__ = [
     "LAMBDA",
+    "BLANK",
+    "MAX_TM_STEPS",
+    "TM_CHECK_STEPS",
+    "parse_tm_cell",
     "MAX_DFA_STATES",
     "list_stages",
     "normalize",
@@ -63,6 +79,11 @@ __all__ = [
     "grade",
     "to_dfa",
     "diagram",
+    "MAX_LOADED_MACHINE_CHARS",
+    "MAX_LOADED_STATES",
+    "machine_json",
+    "load_machine",
+    "pumping_game_record",
     "PRACTICE_MAX_SYMBOLS",
     "check_alphabet",
     "practice_report",
@@ -143,8 +164,16 @@ def run(machine: dict, word: str) -> dict:
         DFA: 지나간 상태 목록. 빠진 전이를 만나면 마지막이 None(죽은 상태)이다.
     {"type": "nfa", "accepted": bool, "trace": [["q0"], ["q0", "q1"], []]}
         NFA: 글자를 하나씩 읽을 때마다의 활성 상태 목록 (정렬됨). 빈 목록은 ∅이다.
+    {"type": "tm", "accepted": bool, "outcome": "accept" | "halt" | "limit", "steps": int,
+     "trace": ["[q0] aabb", "x [q1] abb", ...], "truncated": bool}
+        튜링 기계: 순간 표현 목록 (헤드는 [상태] 바로 뒤 글자 위). 앞쪽 200개까지만 담고, 넘으면 truncated가 True다.
+        MAX_TM_STEPS번 안에 멈추지 않으면 outcome이 "limit"이다. 빈 문자열은 실행은 하지만 교재 정의처럼 받아들이지 않는다.
     """
     automaton = automaton_from_dict(machine)
+    if isinstance(automaton, TM):
+        result = automaton.run(word)
+        return {"type": "tm", "accepted": result.accepted and word != "", "outcome": result.outcome,
+                "steps": result.steps, "trace": result.configurations, "truncated": result.truncated}
     result = automaton.run(word)
     if isinstance(automaton, NFA):
         return {
@@ -162,8 +191,28 @@ def grade(stage_id: str, machine: dict) -> dict:
      "used_states": int | None, "optimal_states": int | None, "too_large": bool}
 
     too_large가 True면 NFA를 DFA로 바꾸다가 상태가 MAX_DFA_STATES개를 넘어서 채점하지 못한 것이다.
+    튜링 기계는 "checked_length"(확인한 문자열 길이의 상한)와 "not_halting"(반례에서 단계 상한 안에 멈추지 않음)도 담는다.
     """
     return asdict(_grade(_find_stage(stage_id), automaton_from_dict(machine)))
+
+
+def parse_tm_cell(text) -> dict:
+    """튜링 기계 전이표의 칸 하나 '다음 상태, 쓸 기호, L 또는 R'을 읽는다.
+
+    {"ok": True, "move": [상태, 기호, "L" | "R"] 또는 None(빈칸)} / {"ok": False, "error": str}
+    쓸 기호에 빈칸을 쓰려면 □를 적는다. 이동은 소문자로 적어도 된다.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return {"ok": True, "move": None}
+    parts = [p.strip() for p in text.split(",")]
+    if len(parts) != 3 or not all(parts):
+        return {"ok": False, "error": f"'{text.strip()}': '다음 상태, 쓸 기호, L 또는 R' 세 가지를 쉼표로 나눠 적어주세요 (예: q1, x, R)."}
+    state, write, move = parts[0], parts[1], parts[2].upper()
+    if len(write) != 1:
+        return {"ok": False, "error": f"'{text.strip()}': 쓸 기호는 한 글자여야 해요 (빈칸은 {BLANK})."}
+    if move not in ("L", "R"):
+        return {"ok": False, "error": f"'{text.strip()}': 이동은 L(왼쪽) 또는 R(오른쪽)이어야 해요."}
+    return {"ok": True, "move": [state, write, move]}
 
 
 def to_dfa(machine: dict) -> dict | None:
@@ -178,6 +227,161 @@ def to_dfa(machine: dict) -> dict | None:
         except TooManyStatesError:
             return None
     return automaton.to_dict()
+
+
+# ---------- 기계 저장·불러오기 (JSON 파일) ----------
+
+MAX_LOADED_MACHINE_CHARS = 20_000  # 불러오는 JSON 파일 크기의 상한 (글자 수)
+MAX_LOADED_STATES = 30  # 불러오는 기계의 상태 수 상한 (전이표 화면 크기)
+
+
+def machine_json(machine: dict) -> str:
+    """편집 중인 기계를 저장용 JSON 문자열로. 같은 설계면 같은 문자열이 되도록 정리한다."""
+    return json.dumps(normalize(machine), ensure_ascii=False, indent=2)
+
+
+def load_machine(text: str, chapter: str, alphabet: list[str] | None = None) -> dict:
+    """저장한 JSON을 확인해서 편집기에 넣을 기계로 돌려준다.
+
+    chapter: "dfa"면 DFA만, "nfa"면 NFA와 DFA를 받는다 (DFA는 NFA 형식으로 바꾼다).
+    alphabet: 스테이지의 알파벳. 주면 파일의 알파벳이 이것과 같아야 하고, None(자유 연습)이면 check_alphabet으로 확인한다.
+    {"ok": True, "machine": dict} 또는 {"ok": False, "error": str}
+    설계가 완성되지 않은 기계(시작 상태 없음, 빠진 전이 등)도 불러온다. 그런 문제는 편집기의 안내가 보여준다.
+    """
+
+    def fail(message: str) -> dict:
+        return {"ok": False, "error": message}
+
+    if chapter not in ("dfa", "nfa"):
+        return fail("DFA나 NFA 장에서만 불러올 수 있어요.")
+    if not isinstance(text, str):
+        return fail("파일을 읽지 못했어요.")
+    if len(text) > MAX_LOADED_MACHINE_CHARS:
+        return fail(f"파일이 너무 커요 ({MAX_LOADED_MACHINE_CHARS:,}글자까지).")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return fail("JSON 형식이 아니에요. 이 화면에서 저장한 파일인지 확인해주세요.")
+    if not isinstance(data, dict):
+        return fail("기계 정보(JSON 객체)가 아니에요.")
+    kind = data.get("type")
+    if kind not in ("dfa", "nfa"):
+        return fail('"type"이 "dfa" 또는 "nfa"여야 해요.')
+    if chapter == "dfa" and kind != "dfa":
+        return fail("DFA 장에는 DFA만 불러올 수 있어요. NFA는 NFA 장에서 불러와주세요.")
+
+    states, symbols = data.get("states"), data.get("alphabet")
+    start, accept, transitions = data.get("start", ""), data.get("accept", []), data.get("transitions", {})
+    if not isinstance(states, list) or not all(isinstance(q, str) and q.strip() == q and q for q in states):
+        return fail('"states"는 상태 이름(앞뒤 빈칸 없는 문자열) 목록이어야 해요.')
+    if not states or len(states) > MAX_LOADED_STATES:
+        return fail(f"상태는 1~{MAX_LOADED_STATES}개여야 해요.")
+    if len(set(states)) != len(states):
+        return fail("같은 상태 이름이 두 번 이상 있어요.")
+    if any("," in q for q in states):
+        return fail("상태 이름에는 쉼표를 쓸 수 없어요.")
+    if not isinstance(symbols, list) or not all(isinstance(a, str) for a in symbols):
+        return fail('"alphabet"은 기호 목록이어야 해요.')
+    if alphabet is not None:
+        if sorted(symbols) != sorted(alphabet):
+            return fail(f"이 스테이지의 알파벳({', '.join(alphabet)})과 파일의 알파벳({', '.join(symbols)})이 달라요.")
+        symbols = list(alphabet)
+    else:
+        error = check_alphabet(symbols)
+        if error:
+            return fail(error)
+    if not isinstance(start, str) or (start and start not in states):
+        return fail('"start"는 상태 목록에 있는 이름이어야 해요.')
+    if not isinstance(accept, list) or not all(isinstance(q, str) and q in states for q in accept):
+        return fail('"accept"는 상태 목록에 있는 이름들이어야 해요.')
+    if not isinstance(transitions, dict):
+        return fail('"transitions"는 {상태: {기호: 도착}} 형식이어야 해요.')
+    readable = set(symbols) | ({LAMBDA} if kind == "nfa" else set())
+    cleaned: dict[str, dict] = {}
+    for src, row in transitions.items():
+        if src not in states:
+            return fail(f"전이표에 상태 목록에 없는 상태 '{src}'가 있어요.")
+        if not isinstance(row, dict):
+            return fail(f"전이표의 '{src}' 행은 {{기호: 도착}} 형식이어야 해요.")
+        for sym, dst in row.items():
+            if sym not in readable:
+                return fail(f"전이표에 알파벳에 없는 기호 '{sym}'가 있어요.")
+            targets = [dst] if kind == "dfa" else dst
+            if not isinstance(targets, list) or not all(isinstance(q, str) and q in states for q in targets):
+                return fail(f"'{src}'에서 '{sym}'를 읽었을 때 가는 상태가 상태 목록에 없어요.")
+            if targets:
+                cleaned.setdefault(src, {})[sym] = targets if chapter == "nfa" else targets[0]
+    machine = {"type": chapter, "states": states, "alphabet": symbols, "start": start,
+               "accept": sorted(set(accept), key=states.index), "transitions": cleaned}
+    return {"ok": True, "machine": machine}
+
+
+# ---------- 경기 기록 내려받기 ----------
+
+
+def _md_cell(value) -> str:
+    """Markdown 표 칸: 세로선과 줄바꿈이 표를 깨지 않게 바꾼다. 빈 문자열은 λ."""
+    text = str(value) if value not in (None, "") else LAMBDA
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def pumping_game_record(stage_id: str, role: str, score: list, log: list, template: str = "") -> str:
+    """끝난 펌핑 게임의 기록을 Markdown 문자열로 만든다. 정답이 들어 있으므로 경기가 끝난 뒤에만 부른다.
+
+    role은 "break"(깨는 쪽) 또는 "defend"(막는 쪽), score는 [나, 상대], log는 화면의 경기 기록 행들이다.
+    깨는 쪽으로 이겼으면 증명문(정규)이나 경우별 정리 표(문맥자유)를, 만들 수 없으면 그 이유를 붙인다.
+    """
+    stage = next((s for s in load_pumping_stages(None) if s.id == stage_id), None)
+    if stage is None:
+        raise KeyError(f"스테이지 '{stage_id}'를 찾을 수 없어요.")
+    regular = stage.chapter == "pumping"
+    claim = "정규 언어" if regular else "문맥자유 언어"
+    me, opp = (int(score[0]), int(score[1])) if len(score) == 2 else (0, 0)
+    opponent = "Lemma" if role == "break" else "컴퓨터"
+    won = me > opp
+    lines = [
+        "# Catching Lemma 경기 기록",
+        "",
+        f"- 스테이지: {stage.id} · {stage.title}",
+        f"- 언어: ${stage.notation}$",
+        f"- 게임: {'정규 펌핑 게임 (w = xyz)' if regular else '문맥자유 펌핑 게임 (w = uvxyz)'}",
+        f"- 역할: {'깨는 쪽' if role == 'break' else '막는 쪽 (Lemma 편)'}",
+        f"- 결과: 나 {me} : {opp} {opponent} ({'이김' if won else '짐'})",
+        f"- 정답: 이 언어는 {claim}{'예요' if stage.pumpable else '가 아니에요'}.",
+        "",
+        "## 포인트 기록",
+        "",
+    ]
+    rows = [r for r in log if isinstance(r, dict)]
+    if rows:
+        columns = list(rows[0])
+        lines.append("| " + " | ".join(_md_cell(c) for c in columns) + " |")
+        lines.append("|" + "---|" * len(columns))
+        lines += ["| " + " | ".join(_md_cell(r.get(c)) for c in columns) + " |" for r in rows]
+    else:
+        lines.append("(기록 없음)")
+
+    if role == "break" and won and not stage.pumpable:
+        lines += ["", "## 경기 기록지 → " + ("증명문" if regular else "경우별 정리"), ""]
+        if regular:
+            proof = pumping_proof(stage_id, template)
+            lines.append(proof["text"] if proof["available"] else f"자동으로 쓸 수 없어요: {proof['reason']}")
+        else:
+            report = cfl_case_report(stage_id, template)
+            if report["available"]:
+                lo, hi = min(report["checked_m"]), max(report["checked_m"])
+                lines += [f"w = `{template}` 로 리시브했을 때, 모든 분할이 아래 경우 중 하나에 속해요 (m = {lo}~{hi}에서 확인).",
+                          "", "| 경우 | 통하는 i | 예 (u / v / x / y / z) |", "|---|---|---|"]
+                for n, r in enumerate(report["rows"]):
+                    example = " / ".join(r["example"][p] or LAMBDA for p in ("u", "v", "x", "y", "z"))
+                    lines.append(f"| {n + 1}. {_md_cell(r['label'])} | {', '.join(map(str, r['smash']))} | "
+                                 f"{_md_cell(example)} (m = {r['example_m']}) |")
+            else:
+                lines.append(f"만들 수 없어요: {report['reason']}")
+    lines += ["", "---", "",
+              f"*Catching Lemma에서 내려받은 기록이에요. 컴퓨터는 i = {', '.join(map(str, SMASH_VALUES))}만 시험하므로 "
+              "'막았다'는 판정은 이 범위 안의 확인이에요.*", ""]
+    return "\n".join(lines)
 
 
 # ---------- 자유 연습 (스테이지 없이 기계 만들기) ----------
@@ -259,8 +463,8 @@ def diagram(machine: dict, counterexample: str | None = None, theme: str | None 
     """
     theme = theme if theme in ("light", "dark") else None
     automaton = automaton_from_dict(machine)
-    if counterexample is None or not automaton.is_valid():
-        return to_dot(automaton, theme=theme)
+    if counterexample is None or not automaton.is_valid() or isinstance(automaton, TM):
+        return to_dot(automaton, theme=theme)  # 튜링 기계는 반례 경로를 강조하지 않는다 (실행 과정은 순간 표현으로 보여준다)
     result = automaton.run(counterexample)
     if isinstance(automaton, NFA):
         return to_dot(automaton, highlight_states=result.steps[-1], theme=theme)

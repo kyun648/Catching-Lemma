@@ -109,7 +109,8 @@ def test_grade_correct_and_wrong():
 
     right = api.grade("nfa-01", NFA_SECOND_LAST_A)
     assert right == {"correct": True, "counterexample": None, "expected": None,
-                     "used_states": 3, "optimal_states": 4, "too_large": False}
+                     "used_states": 3, "optimal_states": 4, "too_large": False,
+                     "checked_length": None, "not_halting": False}  # 뒤의 두 값은 튜링 기계 채점에서만 쓴다
 
 
 def test_grade_unknown_stage():
@@ -597,3 +598,145 @@ def test_practice_report_looks_only_as_far_as_it_checks_everything():
     assert api.run(machine, "dddddd")["accepted"]
     report = api.practice_report(machine)
     assert report["max_length"] == 5 and report["accepted"] == []
+
+
+# ---------- 기계 저장·불러오기 ----------
+
+EVEN_A_DFA = {"type": "dfa", "states": ["even", "odd"], "alphabet": ["a", "b"], "start": "even", "accept": ["even"],
+              "transitions": {"even": {"a": "odd", "b": "even"}, "odd": {"a": "even", "b": "odd"}}}
+
+
+def test_machine_json_round_trip():
+    text = api.machine_json(EVEN_A_DFA)
+    loaded = api.load_machine(text, "dfa", ["a", "b"])
+    assert loaded["ok"] and api.normalize(loaded["machine"]) == api.normalize(EVEN_A_DFA)
+    # NFA 장에서는 DFA도 받아서 NFA 형식으로 바꾼다
+    as_nfa = api.load_machine(text, "nfa", ["a", "b"])
+    assert as_nfa["ok"] and as_nfa["machine"]["transitions"]["even"]["a"] == ["odd"]
+    # 스테이지 알파벳 순서를 따른다
+    assert api.load_machine(text, "dfa", ["b", "a"])["machine"]["alphabet"] == ["b", "a"]
+
+
+def test_load_machine_rejects_bad_files():
+    good = json.loads(api.machine_json(EVEN_A_DFA))
+
+    def variant(**changes):
+        return json.dumps({**good, **changes})
+
+    nfa = {**good, "type": "nfa", "transitions": {"even": {"a": ["odd"]}}}
+    cases = [
+        ("{", "dfa", None),  # JSON 아님
+        ("[1, 2]", "dfa", None),  # 객체 아님
+        (variant(type="pda"), "dfa", None),
+        (json.dumps(nfa), "dfa", None),  # DFA 장에 NFA
+        (variant(alphabet=["a", "c"]), "dfa", ["a", "b"]),  # 스테이지 알파벳과 다름
+        (variant(alphabet=["ab"]), "dfa", None),  # 자유 연습 알파벳 규칙 위반
+        (variant(states=[f"q{i}" for i in range(api.MAX_LOADED_STATES + 1)], transitions={}, start="", accept=[]),
+         "dfa", None),
+        (variant(states=["even", "even"]), "dfa", None),
+        (variant(states=["e,ven", "odd"], start="", accept=[], transitions={}), "dfa", None),
+        (variant(start="nowhere"), "dfa", None),
+        (variant(accept=["nowhere"]), "dfa", None),
+        (variant(transitions={"even": {"c": "odd"}}), "dfa", None),
+        (variant(transitions={"even": {"a": "nowhere"}}), "dfa", None),
+        (variant(transitions={"ghost": {"a": "odd"}}), "dfa", None),
+        (variant(transitions={"even": ["odd"]}), "dfa", None),  # 행이 객체가 아님
+        (" " * (api.MAX_LOADED_MACHINE_CHARS + 1), "dfa", None),
+    ]
+    for text, chapter, alphabet in cases:
+        result = api.load_machine(text, chapter, alphabet)
+        assert not result["ok"] and result["error"], text[:60]
+
+
+def test_load_machine_error_messages_name_the_problem():
+    good = json.loads(api.machine_json(EVEN_A_DFA))
+    ghost = api.load_machine(json.dumps({**good, "transitions": {"ghost": {"a": "odd"}}}), "dfa", None)
+    not_object = api.load_machine(json.dumps({**good, "transitions": {"even": ["odd"]}}), "dfa", None)
+    assert "상태 목록에 없는 상태 'ghost'" in ghost["error"]
+    assert "'even' 행" in not_object["error"] and "상태 목록에 없는" not in not_object["error"]
+
+
+def test_load_machine_keeps_unfinished_designs():
+    """시작 상태가 없거나 전이가 빠진 기계도 불러온다 (편집기에서 마저 만들 수 있게)."""
+    unfinished = {**EVEN_A_DFA, "start": "", "accept": [], "transitions": {"even": {"a": "odd"}}}
+    result = api.load_machine(json.dumps(unfinished), "dfa", ["a", "b"])
+    assert result["ok"] and result["machine"]["transitions"] == {"even": {"a": "odd"}}
+
+
+# ---------- 경기 기록 내려받기 ----------
+
+LOG_ROW = {"포인트": 1, "m": 3, "w": "aaabbb", "x": "", "y": "a", "z": "aabbb", "i": "0", "펌핑 결과": "aabbb", "득점": "나"}
+
+
+def test_game_record_regular_break_win_has_proof():
+    record = api.pumping_game_record("pump-01", "break", [3, 0], [LOG_ROW] * 3, "a^m b^m")
+    assert "pump-01" in record and "나 3 : 0 Lemma (이김)" in record
+    assert "정규 언어가 아니에요" in record
+    assert "| 1 | 3 | aaabbb | λ | a |" in record  # 빈 x는 λ로
+    assert "## 경기 기록지 → 증명문" in record and "펌핑 보조정리에 모순" in record
+
+
+def test_game_record_cfl_break_win_has_case_table_and_reason_when_unavailable():
+    record = api.pumping_game_record("cfl-01", "break", [3, 1], [], "a^m b^m c^m")
+    assert "## 경기 기록지 → 경우별 정리" in record and "| 경우 | 통하는 i |" in record
+    record = api.pumping_game_record("cfl-01", "break", [3, 1], [], "a^7 b^7 c^7")
+    assert "만들 수 없어요" in record
+
+
+def test_game_record_defend_and_pumpable_have_no_proof_section():
+    record = api.pumping_game_record("pump-03", "defend", [3, 2], [LOG_ROW], "")
+    assert "막는 쪽" in record and "정규 언어예요" in record and "경기 기록지" not in record
+    record = api.pumping_game_record("pump-01", "break", [1, 3], [LOG_ROW], "a^m")
+    assert "(짐)" in record and "경기 기록지" not in record
+
+
+def test_game_record_escapes_table_cells():
+    row = {**LOG_ROW, "w": "a|b", "z": "x\ny"}
+    record = api.pumping_game_record("pump-01", "break", [3, 0], [row], "a^m b^m")
+    assert "a\\|b" in record and "x y" in record
+
+
+# ---------- 튜링 기계 ----------
+
+
+def test_parse_tm_cell():
+    assert api.parse_tm_cell("") == {"ok": True, "move": None}
+    assert api.parse_tm_cell(None) == {"ok": True, "move": None}
+    assert api.parse_tm_cell(" q1, x , r ") == {"ok": True, "move": ["q1", "x", "R"]}
+    assert api.parse_tm_cell(f"q1, {api.BLANK}, L")["move"] == ["q1", api.BLANK, "L"]
+    for bad in ("q1", "q1, x", "q1, xy, R", "q1, x, S", "q1, , R", "q1, x, R, R"):
+        assert not api.parse_tm_cell(bad)["ok"], bad
+
+
+TM_ONLY_A = {"type": "tm", "states": ["q0", "acc"], "alphabet": ["a", "b"], "tape_alphabet": ["a", "b", api.BLANK],
+             "start": "q0", "accept": ["acc"],
+             "transitions": {"q0": {"a": ["q0", "a", "R"], api.BLANK: ["acc", api.BLANK, "R"]}}}
+
+
+def test_run_turing_machine():
+    run = api.run(TM_ONLY_A, "aa")
+    assert run["type"] == "tm" and run["accepted"] and run["outcome"] == "accept" and run["steps"] == 3
+    assert run["trace"][0] == "[q0] aa"
+    assert api.run(TM_ONLY_A, "ab")["outcome"] == "halt"
+    assert not api.run(TM_ONLY_A, "")["accepted"]  # 빈 문자열은 받아들이지 않는다
+
+
+def test_grade_turing_machine_stage():
+    result = api.grade("tm-01", TM_ONLY_A)
+    assert not result["correct"] and result["counterexample"] == "a" and result["expected"] is False
+    assert result["checked_length"] == 8 and not result["not_halting"]
+    loop = {**TM_ONLY_A, "transitions": {"q0": {"a": ["q0", "a", "R"], "b": ["q0", "b", "R"],
+                                                api.BLANK: ["q0", api.BLANK, "R"]}}}
+    assert api.grade("tm-01", loop)["not_halting"]
+
+
+def test_turing_machine_diagram_labels():
+    dot = api.diagram(TM_ONLY_A, counterexample="ab")
+    assert '[label="a ; a, R"]' in dot and f'[label="{api.BLANK} ; {api.BLANK}, R"]' in dot
+    assert "penwidth" not in dot  # 튜링 기계는 반례 경로를 강조하지 않는다
+
+
+def test_turing_machine_stage_list_hides_reference():
+    stages = api.list_stages("tm")
+    assert [s["id"] for s in stages] == ["tm-01", "tm-02", "tm-03"]
+    assert all("reference" not in s for s in stages)

@@ -9,12 +9,14 @@ from pathlib import Path
 from .engine import (
     DFA,
     NFA,
+    TM,
     TooManyStatesError,
     automaton_from_dict,
     find_counterexample,
     minimal_state_count,
 )
 from .engine.pumping_common import BlockLanguage
+from .engine.tm import check_length, find_tm_counterexample
 
 STAGE_DIR = Path(__file__).parent / "stage_data"
 
@@ -22,11 +24,11 @@ STAGE_DIR = Path(__file__).parent / "stage_data"
 @dataclass
 class Stage:
     id: str
-    chapter: str  # "dfa" 또는 "nfa"
+    chapter: str  # "dfa", "nfa" 또는 "tm"
     title: str
     description: str
     alphabet: list[str]
-    reference: DFA | NFA  # 정답 기계. 같은 언어이기만 하면 어떤 모양이든 정답으로 인정한다.
+    reference: DFA | NFA | TM  # 정답 기계. 같은 언어이기만 하면 어떤 모양이든 정답으로 인정한다.
     hint: str = ""
     # 설명에 쓴 예시 문자열. 테스트에서 정답 기계와 맞는지 확인한다.
     examples_accept: list[str] = field(default_factory=list)
@@ -45,6 +47,9 @@ class GradeResult:
     used_states: int | None = None  # 플레이어 설계의 상태 수 (DFA는 완전한 DFA 기준)
     optimal_states: int | None = None  # 같은 언어의 최소 DFA 상태 수 (완전한 DFA 기준)
     too_large: bool = False  # NFA를 DFA로 바꾸다가 상태 수 상한을 넘어서 채점하지 못함
+    # 튜링 기계: 같은 언어인지 판정할 수 없어서 길이 checked_length 이하의 문자열만 확인한다 (유한 확인)
+    checked_length: int | None = None
+    not_halting: bool = False  # 반례에서 플레이어의 튜링 기계가 단계 상한 안에 멈추지 않았음
 
 
 def to_dfa(automaton: DFA | NFA) -> DFA:
@@ -77,12 +82,15 @@ def load_stages(chapter: str | None = None) -> list[Stage]:
     return stages
 
 
-def grade(stage: Stage, candidate: DFA | NFA) -> GradeResult:
+def grade(stage: Stage, candidate: DFA | NFA | TM) -> GradeResult:
     """플레이어 설계를 정답 기계와 비교한다. 호출 전에 candidate.is_valid()를 확인할 것.
 
     NFA는 부분집합 구성으로 DFA로 바꾼 뒤 비교한다. 상태 수 비교는 DFA 챕터에서만 의미가 있다.
     바꾼 DFA가 상태 수 상한을 넘으면 채점하지 않고 too_large=True를 돌려준다.
+    튜링 기계는 grade_tm으로 유한 확인을 한다.
     """
+    if isinstance(stage.reference, TM):
+        return grade_tm(stage, candidate)
     reference = stage.reference_dfa
     optimal = minimal_state_count(reference)
     try:
@@ -102,6 +110,21 @@ def grade(stage: Stage, candidate: DFA | NFA) -> GradeResult:
         expected=reference.accepts(cex),
         optimal_states=optimal,
     )
+
+
+def grade_tm(stage: Stage, candidate: TM) -> GradeResult:
+    """튜링 기계 채점. 두 튜링 기계가 같은 언어인지는 판정할 수 없는 문제라서,
+    길이 1 ~ checked_length의 모든 문자열에서 정답 기계와 판정이 같은지만 확인한다 (빈 문자열은 교재 정의처럼 뺀다).
+    """
+    if not isinstance(candidate, TM):
+        raise TypeError("튜링 기계 스테이지에는 튜링 기계로 답해야 해요.")
+    length = check_length(len(stage.alphabet))
+    found = find_tm_counterexample(candidate, stage.reference)
+    if found is None:
+        return GradeResult(correct=True, used_states=len(candidate.states), checked_length=length)
+    word, expected, got = found
+    return GradeResult(correct=False, counterexample=word, expected=expected, checked_length=length,
+                       not_halting=got is None)
 
 
 # ---------- 펌핑 게임 스테이지 ----------
