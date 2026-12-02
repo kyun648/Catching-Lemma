@@ -19,6 +19,7 @@ CHAPTERS = {
     "1. DFA": "dfa",
     "2. NFA": "nfa",
     "3. Pumping Rally": "pumping_game",
+    "4. 튜링 기계": "tm",
 }
 
 
@@ -68,26 +69,85 @@ def parse_names(text: str) -> list[str]:
 # ---------- 입력 화면: 위젯 값 → 오토마타 JSON 형식 ----------
 
 
+def apply_pending_load(key: str, alphabet_key: str | None = None) -> None:
+    """불러오기로 받아둔 기계를 편집기 입력칸의 초기값으로 넣는다. 입력칸을 그리기 전에 불러야 한다.
+
+    불러올 때마다 번호(load-n)를 올려서 시작 상태·종료 상태·전이표 위젯을 새로 만들고, 불러온 값을 기본값으로 쓴다.
+    """
+    machine = st.session_state.pop(f"{key}-pending", None)
+    if machine is None:
+        return
+    st.session_state[f"{key}-states"] = ", ".join(machine["states"])
+    if alphabet_key:
+        st.session_state[alphabet_key] = ", ".join(machine["alphabet"])
+    st.session_state[f"{key}-loaded"] = machine
+    st.session_state[f"{key}-load-n"] = st.session_state.get(f"{key}-load-n", 0) + 1
+
+
 def state_inputs(key: str) -> tuple[list[str], str, list[str]]:
-    states = parse_names(
-        st.text_input("상태 이름 (쉼표로 구분)", value="q0, q1", key=f"{key}-states")
-    )
+    if f"{key}-states" not in st.session_state:
+        # 다른 스테이지·장에 다녀오면 Streamlit이 입력칸 값을 지워서 기본값으로 돌아간다.
+        # 이때 예전에 불러온 기계도 지운다. 남겨두면 상태 이름이 파일과 같아지는 순간 예전 시작·종료 상태와 전이가 되살아난다.
+        st.session_state.pop(f"{key}-loaded", None)
+        st.session_state[f"{key}-states"] = "q0, q1"
+    states = parse_names(st.text_input("상태 이름 (쉼표로 구분)", key=f"{key}-states"))
+    loaded = st.session_state.get(f"{key}-loaded") or {}
+    n = st.session_state.get(f"{key}-load-n", 0)
     c1, c2 = st.columns(2)
+    start_index = states.index(loaded["start"]) if loaded.get("start") in states else 0
     start = (
-        c1.selectbox("시작 상태", states, key=f"{key}-start-{len(states)}", filter_mode=None) if states else ""
+        c1.selectbox("시작 상태", states, index=start_index, key=f"{key}-start-{len(states)}-{n}", filter_mode=None)
+        if states else ""
     )
-    accept = c2.multiselect("종료 상태", states, key=f"{key}-accept-{','.join(states)}")
+    accept = c2.multiselect("종료 상태", states, default=[q for q in loaded.get("accept", []) if q in states],
+                            key=f"{key}-accept-{','.join(states)}-{n}")
     return states, start or "", accept
 
 
+def loaded_table(key: str, states: list[str], columns: list[str], nfa: bool) -> pd.DataFrame:
+    """전이표의 초기값. 불러온 기계가 있으면 지금 상태·기호와 맞는 칸을 채운다."""
+    table = pd.DataFrame("", index=states, columns=columns)
+    loaded = st.session_state.get(f"{key}-loaded") or {}
+    for src, row in loaded.get("transitions", {}).items():
+        for sym, dst in row.items():
+            if src in states and sym in columns:
+                value = ", ".join(q for q in dst if q in states) if nfa else (dst if dst in states else "")
+                table.at[src, sym] = value
+    return table
+
+
+def machine_file_controls(machine: dict, key: str, chapter: str, alphabet: list[str] | None) -> None:
+    """지금 기계를 JSON 파일로 저장하고, 저장한 파일을 불러온다. alphabet은 스테이지 알파벳(자유 연습은 None)."""
+    with st.expander("기계 저장·불러오기 (JSON 파일)"):
+        st.download_button("지금 기계 저장", data=api.machine_json(machine), file_name=f"{key}.json",
+                           mime="application/json", key=f"{key}-save")
+        uploaded = st.file_uploader("저장한 기계 불러오기", type=["json"], key=f"{key}-upload")
+        error_key = f"{key}-upload-error"
+        # 업로드한 파일은 화면이 다시 그려져도 남아 있으므로, 새 파일일 때만 한 번 불러온다 (안 그러면 편집한 내용이 계속 덮어써진다)
+        if uploaded is not None and st.session_state.get(f"{key}-upload-id") != uploaded.file_id:
+            st.session_state[f"{key}-upload-id"] = uploaded.file_id
+            if uploaded.size > api.MAX_LOADED_MACHINE_CHARS * 4:  # UTF-8 한 글자는 최대 4바이트
+                st.session_state[error_key] = f"파일이 너무 커요 ({api.MAX_LOADED_MACHINE_CHARS:,}글자까지)."
+            else:
+                result = api.load_machine(uploaded.getvalue().decode("utf-8", errors="replace"), chapter, alphabet)
+                if result["ok"]:
+                    st.session_state.pop(error_key, None)
+                    st.session_state[f"{key}-pending"] = result["machine"]
+                    st.rerun()
+                st.session_state[error_key] = result["error"]
+        if st.session_state.get(error_key):
+            st.error(f"불러오지 못했어요. {st.session_state[error_key]}")
+
+
 def build_dfa(stage: dict, key: str) -> dict:
+    apply_pending_load(key)
     states, start, accept = state_inputs(key)
     alphabet = stage["alphabet"]
     st.caption("전이표: 각 칸에서 '그 상태에서 그 기호를 읽으면 갈 상태'를 골라요. 비워두면 거부로 처리해요.")
-    table = pd.DataFrame("", index=states, columns=alphabet)
+    table = loaded_table(key, states, list(alphabet), nfa=False)
     edited = st.data_editor(
         table,
-        key=f"{key}-table-{','.join(states)}-{','.join(alphabet)}",
+        key=f"{key}-table-{','.join(states)}-{','.join(alphabet)}-{st.session_state.get(f'{key}-load-n', 0)}",
         width="stretch",
         column_config={
             sym: st.column_config.SelectboxColumn(sym, options=states) for sym in alphabet
@@ -104,6 +164,7 @@ def build_dfa(stage: dict, key: str) -> dict:
 
 
 def build_nfa(stage: dict, key: str) -> dict:
+    apply_pending_load(key)
     states, start, accept = state_inputs(key)
     alphabet = stage["alphabet"]
     st.caption(
@@ -111,10 +172,10 @@ def build_nfa(stage: dict, key: str) -> dict:
         f"비워두면 그 경로는 사라져요. **{LAMBDA}** 칸은 글자를 읽지 않고 넘어가는 전이예요."
     )
     columns = list(alphabet) + [LAMBDA]
-    table = pd.DataFrame("", index=states, columns=columns)
+    table = loaded_table(key, states, columns, nfa=True)
     edited = st.data_editor(
         table,
-        key=f"{key}-table-{','.join(states)}-{','.join(alphabet)}",
+        key=f"{key}-table-{','.join(states)}-{','.join(alphabet)}-{st.session_state.get(f'{key}-load-n', 0)}",
         width="stretch",
         column_config={sym: st.column_config.TextColumn(sym) for sym in columns},
     )
@@ -216,6 +277,7 @@ def stage_chapter(chapter: str) -> None:
     with left:
         machine = build_nfa(stage, key) if chapter == "nfa" else build_dfa(stage, key)
         show_issues(machine)
+        machine_file_controls(machine, key, chapter, stage["alphabet"])
         can_grade = api.is_valid(machine)
 
         if st.button("채점하기", type="primary", key=f"{key}-grade"):
@@ -237,6 +299,8 @@ def stage_chapter(chapter: str) -> None:
                 accepted, trace = trace_text(machine, word)
                 st.write(f"{show_word(word)}: **{'받아들임' if accepted else '거부'}**")
                 st.caption(trace)
+            else:
+                st.caption("위의 오류를 고치면 실행할 수 있어요.")
 
     with right:
         if machine["states"]:
@@ -249,6 +313,140 @@ def stage_chapter(chapter: str) -> None:
 
         if chapter == "nfa" and can_grade:
             show_subset_construction(machine)
+
+
+# ---------- 튜링 기계 ----------
+
+TM_RULES = f"""
+교재(Linz)의 표준 튜링 기계예요: $M = (Q, \\Sigma, \\Gamma, \\delta, q_0, {api.BLANK}, F)$,
+$\\delta: Q \\times \\Gamma \\to Q \\times \\Gamma \\times \\{{L, R\\}}$.
+
+- 테이프는 양쪽으로 끝이 없고, 쓰지 않은 칸은 모두 빈칸 {api.BLANK}이에요.
+- 입력을 테이프에 쓰고, **시작 상태에서 입력의 맨 왼쪽 글자 위**에 헤드를 두고 시작해요.
+- 전이표의 칸에는 `다음 상태, 쓸 기호, L 또는 R`을 적어요 (예: `q1, x, R`). 빈칸을 쓰려면 {api.BLANK}을 적어요.
+- 비워 둔 칸은 전이가 없다는 뜻이고, 그 상황이 되면 기계가 멈춰요.
+- **종료 상태에 들어가면 받아들이고 멈춰요.** 종료 상태가 아닌 곳에서 멈추면 거부예요.
+- 교재의 정의처럼 빈 문자열은 따지지 않아요.
+
+**채점 기준**: 확인하는 문자열마다 **{api.TM_CHECK_STEPS:,}번 이동 안에 멈춰야** 해요. 거부도 멈춰서 해야 해요.
+교재의 정의로는 멈추지 않는 문자열도 받아들이지 않은 것이지만, 채점은 끝까지 기다릴 수 없어서
+{api.TM_CHECK_STEPS:,}번 안에 멈추지 않으면 오답으로 봐요.
+"""
+
+
+def build_tm(stage: dict, key: str) -> tuple[dict, list[str]]:
+    """튜링 기계 편집기. (기계, 전이표 칸을 읽다가 생긴 오류 목록)을 돌려준다."""
+    states, start, accept = state_inputs(key)
+    alphabet = list(stage["alphabet"])
+    extra = parse_names(st.text_input(
+        f"추가 테이프 기호 (입력 기호 {', '.join(alphabet)}와 빈칸 {api.BLANK} 말고 더 쓸 기호, 쉼표로 구분)",
+        key=f"{key}-tape", placeholder="예: x, y"))
+    tape = alphabet + [s for s in extra if s not in alphabet and s != api.BLANK] + [api.BLANK]
+    st.caption("전이표: 칸마다 `다음 상태, 쓸 기호, L 또는 R`을 적어요 (예: `q1, x, R`). 비워두면 그 상황에서 멈춰요.")
+    table = pd.DataFrame("", index=states, columns=tape)
+    edited = st.data_editor(
+        table,
+        key=f"{key}-table-{','.join(states)}-{','.join(tape)}",
+        width="stretch",
+        column_config={sym: st.column_config.TextColumn(sym) for sym in tape},
+    )
+    transitions: dict[str, dict[str, list[str]]] = {}
+    errors: list[str] = []
+    for src in states:
+        for sym in tape:
+            parsed = api.parse_tm_cell(edited.at[src, sym])
+            if not parsed["ok"]:
+                errors.append(f"δ({src}, {sym}) — {parsed['error']}")
+            elif parsed["move"]:
+                transitions.setdefault(src, {})[sym] = parsed["move"]
+    machine = {"type": "tm", "states": states, "alphabet": alphabet, "tape_alphabet": tape, "start": start,
+               "accept": accept, "transitions": transitions}
+    return machine, errors
+
+
+TM_OUTCOME = {"accept": "받아들임 (종료 상태에 들어감)", "halt": "거부 (종료 상태가 아닌 곳에서 멈춤)",
+              "limit": f"멈추지 않음 ({api.MAX_TM_STEPS:,}번 이동할 때까지 끝나지 않았어요)"}
+
+
+def show_tm_run(machine: dict, word: str, alphabet: list[str]) -> None:
+    """문자열 하나를 실행해서 결과와 순간 표현을 보여준다."""
+    unknown = sorted(set(word) - set(alphabet))
+    if unknown:
+        st.warning(f"입력 기호({', '.join(alphabet)})가 아닌 글자가 있어요: {', '.join(md_escape(c) for c in unknown)}")
+        return
+    if word == "":
+        st.caption("빈 문자열은 따지지 않아요. 문자열을 적어주세요.")
+        return
+    run = api.run(machine, word)  # 입력칸의 max_chars가 길이를 MAX_TM_WORD_LENGTH 이하로 자른다
+    st.write(f"{show_word(word)}: **{TM_OUTCOME[run['outcome']]}**, {run['steps']}번 이동")
+    lines = "\n".join(("   " if n == 0 else "⊢  ") + conf for n, conf in enumerate(run["trace"]))
+    st.code(lines, language=None)
+    st.caption("순간 표현: [상태] 바로 뒤의 글자가 헤드가 있는 칸이에요."
+               + (" 앞쪽 200단계까지만 보여줘요." if run["truncated"] else "")
+               + f" 직접 실행은 {api.MAX_TM_STEPS:,}번까지 기다리지만, 채점은 문자열마다 {api.TM_CHECK_STEPS:,}번 안에 멈춰야 해요.")
+
+
+def tm_chapter() -> None:
+    stages = api.list_stages("tm")
+    stage = st.sidebar.selectbox(
+        "스테이지", stages, format_func=lambda s: f"{s['id']} · {s['title']}", filter_mode=None
+    )
+    key = stage["id"]
+    result_key = f"{key}-result"
+
+    st.subheader(stage["title"])
+    st.write(stage["description"])
+    with st.expander("튜링 기계 규칙"):
+        st.markdown(TM_RULES)
+    if stage["hint"]:
+        with st.expander("힌트"):
+            st.write(stage["hint"])
+
+    left, right = st.columns([1, 1])
+    with left:
+        machine, cell_errors = build_tm(stage, key)
+        for message in cell_errors:
+            st.error(md_escape(message))
+        show_issues(machine)
+        can_grade = not cell_errors and api.is_valid(machine)
+
+        if st.button("채점하기", type="primary", key=f"{key}-grade"):
+            if can_grade:
+                st.session_state[result_key] = (api.normalize(machine), api.grade(key, machine))
+            else:
+                st.session_state.pop(result_key, None)
+                st.error("위의 오류를 먼저 고쳐주세요.")
+        saved = st.session_state.get(result_key)
+        result = saved[1] if saved and saved[0] == api.normalize(machine) else None
+        if result is not None:
+            length = result["checked_length"]
+            if result["correct"]:
+                st.success(f"정답이에요. 상태 {result['used_states']}개")
+            else:
+                cex = result["counterexample"]
+                if result["not_halting"]:
+                    got = f"{api.TM_CHECK_STEPS:,}번 이동해도 멈추지 않아요"
+                else:
+                    got = "거부해요" if result["expected"] else "받아들여요"
+                st.error(f"반례: {show_word(cex)} — 이 문자열은 {'받아들여야' if result['expected'] else '거부해야'} 하는데, "
+                         f"만든 기계는 {got}.")
+            st.caption(f"길이 1~{length}인 모든 문자열을 정답 기계와 비교했어요. 두 튜링 기계가 같은 언어를 받아들이는지는 "
+                       "일반적으로 판정할 수 없는 문제라서, 채점은 이 범위 안에서의 확인이에요.")
+
+        with st.expander("문자열 직접 실행해보기", expanded=result is not None and not result["correct"]):
+            default = result["counterexample"] if result is not None and not result["correct"] else ""
+            # 순간 표현 하나가 테이프 전체를 담아서 긴 입력은 화면을 느리게 하므로 길이를 제한한다
+            word = st.text_input(f"입력 문자열 ({api.MAX_TM_WORD_LENGTH}글자까지)", value=default,
+                                 key=f"{key}-try-{default}", max_chars=api.MAX_TM_WORD_LENGTH)
+            if can_grade:
+                show_tm_run(machine, word, stage["alphabet"])
+            else:
+                st.caption("위의 오류를 고치면 실행할 수 있어요.")
+
+    with right:
+        if machine["states"]:
+            st.graphviz_chart(api.diagram(machine, theme=theme_type()))
+            st.caption("겹원은 종료 상태예요. 화살표의 `a ; x, R`은 'a를 읽으면 x를 쓰고 오른쪽으로'라는 뜻이에요.")
 
 
 def show_subset_construction(machine: dict) -> None:
@@ -287,9 +485,9 @@ def practice_chapter(chapter: str) -> None:
     st.write(
         "스테이지 없이 원하는 기계를 만들고, 문자열을 넣어서 어떻게 움직이는지 확인해요. 알파벳도 직접 정할 수 있어요."
     )
-    alphabet = parse_names(
-        st.text_input("알파벳 (쉼표로 구분, 한 글자씩)", value="a, b", key=f"{key}-alphabet")
-    )
+    apply_pending_load(key, alphabet_key=f"{key}-alphabet")
+    st.session_state.setdefault(f"{key}-alphabet", "a, b")
+    alphabet = parse_names(st.text_input("알파벳 (쉼표로 구분, 한 글자씩)", key=f"{key}-alphabet"))
     error = api.check_alphabet(alphabet)
     if error:
         st.error(error)
@@ -300,6 +498,7 @@ def practice_chapter(chapter: str) -> None:
         stage = {"alphabet": alphabet}
         machine = build_nfa(stage, key) if chapter == "nfa" else build_dfa(stage, key)
         show_issues(machine)
+        machine_file_controls(machine, key, chapter, None)
         valid = api.is_valid(machine)
 
         text = st.text_area(
@@ -1011,6 +1210,13 @@ def show_game_end(game: dict, sid: str) -> None:
         st.caption(f"컴퓨터는 i = {SMASH_TEXT}만 시험해요. '막았다'는 판정은 이 범위 안에서의 확인이에요.")
     with st.expander("경기 기록"):
         st.dataframe(pd.DataFrame(game["log"]), hide_index=True, width="stretch")
+    st.download_button(
+        "경기 기록 내려받기 (Markdown)",
+        data=api.pumping_game_record(sid, role, game["score"], game["log"], game["template"]),
+        file_name=f"{sid}-{role}-record.md",
+        mime="text/markdown",
+        help="스테이지, 점수, 포인트별 기록, 정답과 (깨는 쪽으로 이겼다면) 증명문이나 경우별 정리 표를 담은 파일이에요.",
+    )
 
 
 def main() -> None:
@@ -1023,6 +1229,8 @@ def main() -> None:
         stage_chapter(chapter)
     elif chapter == "pumping_game":
         pumping_chapter()
+    elif chapter == "tm":
+        tm_chapter()
     else:
         st.info("아직 준비 중인 챕터예요.")
 
