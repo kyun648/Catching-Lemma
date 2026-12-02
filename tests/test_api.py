@@ -721,6 +721,13 @@ def test_run_turing_machine():
     assert not api.run(TM_ONLY_A, "")["accepted"]  # 빈 문자열은 받아들이지 않는다
 
 
+def test_run_turing_machine_rejects_long_input():
+    """순간 표현이 테이프 전체를 담으므로 긴 입력은 실행하지 않는다. 상한 길이까지는 그대로 실행한다."""
+    assert api.run(TM_ONLY_A, "a" * api.MAX_TM_WORD_LENGTH)["outcome"] == "accept"
+    with pytest.raises(ValueError, match=f"{api.MAX_TM_WORD_LENGTH}글자까지만"):
+        api.run(TM_ONLY_A, "a" * (api.MAX_TM_WORD_LENGTH + 1))
+
+
 def test_grade_turing_machine_stage():
     result = api.grade("tm-01", TM_ONLY_A)
     assert not result["correct"] and result["counterexample"] == "a" and result["expected"] is False

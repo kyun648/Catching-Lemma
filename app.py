@@ -377,7 +377,7 @@ def show_tm_run(machine: dict, word: str, alphabet: list[str]) -> None:
     if word == "":
         st.caption("빈 문자열은 따지지 않아요. 문자열을 적어주세요.")
         return
-    run = api.run(machine, word)
+    run = api.run(machine, word)  # 입력칸의 max_chars가 길이를 MAX_TM_WORD_LENGTH 이하로 자른다
     st.write(f"{show_word(word)}: **{TM_OUTCOME[run['outcome']]}**, {run['steps']}번 이동")
     lines = "\n".join(("   " if n == 0 else "⊢  ") + conf for n, conf in enumerate(run["trace"]))
     st.code(lines, language=None)
@@ -435,7 +435,9 @@ def tm_chapter() -> None:
 
         with st.expander("문자열 직접 실행해보기", expanded=result is not None and not result["correct"]):
             default = result["counterexample"] if result is not None and not result["correct"] else ""
-            word = st.text_input("입력 문자열", value=default, key=f"{key}-try-{default}")
+            # 순간 표현 하나가 테이프 전체를 담아서 긴 입력은 화면을 느리게 하므로 길이를 제한한다
+            word = st.text_input(f"입력 문자열 ({api.MAX_TM_WORD_LENGTH}글자까지)", value=default,
+                                 key=f"{key}-try-{default}", max_chars=api.MAX_TM_WORD_LENGTH)
             if can_grade:
                 show_tm_run(machine, word, stage["alphabet"])
             else:

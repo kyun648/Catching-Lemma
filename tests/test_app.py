@@ -111,6 +111,20 @@ def test_tm_chapter_grades_and_runs(stage_id, first_counterexample):
     assert any("거부 (종료 상태가 아닌 곳에서 멈춤)" in m.value for m in at.markdown)
 
 
+def test_tm_run_input_is_capped():
+    """직접 실행 입력칸은 MAX_TM_WORD_LENGTH글자까지만 받는다. 더 긴 값은 Streamlit이 잘라서, api.run의 ValueError에 닿지 않는다."""
+    at = open_chapter("4. 튜링 기계")
+
+    def word_input():
+        return next(t for t in at.text_input if t.label.startswith("입력 문자열"))
+
+    assert word_input().max_chars == api.MAX_TM_WORD_LENGTH
+    word_input().set_value("a" * (api.MAX_TM_WORD_LENGTH + 1)).run()
+    assert not at.exception, at.exception
+    assert len(word_input().value) == api.MAX_TM_WORD_LENGTH
+    assert any("거부 (종료 상태가 아닌 곳에서 멈춤)" in m.value for m in at.markdown)  # 잘린 입력으로 실행됨
+
+
 def test_pumping_chapter_shows_common_rules_then_kind_rules():
     """Pumping Rally 장: 공통 규칙이 먼저 나오고, 고른 게임의 규칙과 스테이지가 그 아래에 바뀌어 나온다."""
     at = open_chapter(PUMPING_CHAPTER)

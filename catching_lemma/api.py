@@ -26,7 +26,7 @@ from .engine import (
     automaton_from_dict,
     minimal_state_count,
 )
-from .engine.tm import TM_CHECK_STEPS
+from .engine.tm import MAX_TM_WORD_LENGTH, TM_CHECK_STEPS
 from .engine.pumping import (
     analyze_splits,
     best_receives,
@@ -68,6 +68,7 @@ __all__ = [
     "LAMBDA",
     "BLANK",
     "MAX_TM_STEPS",
+    "MAX_TM_WORD_LENGTH",
     "TM_CHECK_STEPS",
     "parse_tm_cell",
     "MAX_DFA_STATES",
@@ -168,9 +169,12 @@ def run(machine: dict, word: str) -> dict:
      "trace": ["[q0] aabb", "x [q1] abb", ...], "truncated": bool}
         튜링 기계: 순간 표현 목록 (헤드는 [상태] 바로 뒤 글자 위). 앞쪽 200개까지만 담고, 넘으면 truncated가 True다.
         MAX_TM_STEPS번 안에 멈추지 않으면 outcome이 "limit"이다. 빈 문자열은 실행은 하지만 교재 정의처럼 받아들이지 않는다.
+        입력이 MAX_TM_WORD_LENGTH글자보다 길면 ValueError를 낸다 (화면이 먼저 확인한다).
     """
     automaton = automaton_from_dict(machine)
     if isinstance(automaton, TM):
+        if len(word) > MAX_TM_WORD_LENGTH:
+            raise ValueError(f"튜링 기계는 {MAX_TM_WORD_LENGTH}글자까지만 실행해요 (입력 {len(word)}글자).")
         result = automaton.run(word)
         return {"type": "tm", "accepted": result.accepted and word != "", "outcome": result.outcome,
                 "steps": result.steps, "trace": result.configurations, "truncated": result.truncated}

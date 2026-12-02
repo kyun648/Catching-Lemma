@@ -170,6 +170,7 @@ catching-lemma/
 | 자유 연습 문자열 예시 | 5,000개 안에 전부 드는 길이까지 살펴봄 (기호 1~3개는 길이 6, 4·5개는 5, 6개는 4) | `api.py` `PRACTICE_SAMPLE_LENGTH`, `PRACTICE_SAMPLE_WORDS` | 같은 이유 |
 | 자유 연습 실행 | 한 번에 20개, 하나에 50글자 | `app.py` `PRACTICE_MAX_WORDS`, `PRACTICE_MAX_WORD_LENGTH` | 화면 표 크기 |
 | 튜링 기계 실행 (화면) | 2,000번 이동, 순간 표현은 앞쪽 200개 | `engine/tm.py` `MAX_TM_STEPS` | 멈추지 않는 기계가 있어서. 넘으면 "멈추지 않음"으로 표시 |
+| 튜링 기계 실행 입력 (화면) | 100글자 | `engine/tm.py` `MAX_TM_WORD_LENGTH` | 순간 표현 하나가 테이프 전체를 담아서 입력 길이 × 200개만큼 글자를 만듦. 입력칸이 이 길이까지만 받고, `api.run`도 더 긴 입력은 거부 (채점은 길이 8 이하라 영향 없음) |
 | 튜링 기계 채점 | 문자열 하나에 1,000번 이동, 1,100개 안에 전부 드는 길이(최대 8)까지의 모든 문자열 | `engine/tm.py` `TM_CHECK_STEPS`, `TM_CHECK_WORDS`, `TM_CHECK_MAX_LENGTH` | 기호 2개는 길이 8, 3개는 6. 정답 기계가 모든 확인 문자열에서 멈추는지 `tests/test_stages.py`가 확인 |
 | 불러오는 기계 파일 | 2만 글자, 상태 30개 | `api.py` `MAX_LOADED_MACHINE_CHARS`, `MAX_LOADED_STATES` | 전이표 화면 크기와 확인 시간 |
 
