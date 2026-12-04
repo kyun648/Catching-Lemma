@@ -783,6 +783,16 @@ def test_run_npda_rejects_too_long_input():
         api.run(NPDA_ANBN, "a" * (api.MAX_NPDA_WORD_LENGTH + 1))
 
 
+def test_grade_refuses_invalid_npda_and_tm():
+    """유한 확인은 제출한 기계의 알파벳으로도 문자열을 만들어서, 오류가 있는 기계는 채점하지 않고 ValueError를 낸다.
+    예: 입력 기호에 λ가 있으면 정답 기계도 문자열 "λ"를 λ 전이로 받아들일 수 있어서 기대 판정이 틀린다."""
+    with pytest.raises(ValueError, match="오류가 있어서 채점할 수 없어요"):
+        api.grade("npda-01", dict(NPDA_ANBN, alphabet=["a", "b", "λ"]))
+    bad_tm = {"type": "tm", "states": ["q0"], "alphabet": ["a", "b", "ab"], "start": "q0", "accept": [], "transitions": {}}
+    with pytest.raises(ValueError, match="오류가 있어서 채점할 수 없어요"):
+        api.grade("tm-01", bad_tm)
+
+
 def test_grade_npda():
     right = api.grade("npda-01", NPDA_ANBN)
     assert right["correct"] and right["checked_length"] == 9 and not right["search_limit"]

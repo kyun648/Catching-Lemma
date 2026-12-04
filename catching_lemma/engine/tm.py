@@ -23,8 +23,10 @@ M = (Q, Σ, Γ, δ, q0, □, F)
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from . import finite_check
 from .dfa import Issue
 
 BLANK = "□"
@@ -215,22 +217,23 @@ def check_length(symbol_count: int) -> int:
     return length
 
 
-def check_words(alphabet: list[str]):
-    """채점에서 확인하는 문자열: 길이 1 ~ check_length인 모든 문자열을 짧은 순(같은 길이는 사전순)으로."""
-    symbols = sorted(alphabet)
-    words = [""]
-    for _ in range(check_length(len(symbols))):
-        words = [w + sym for w in words for sym in symbols]
-        yield from words
+def check_words(alphabet: Sequence[str], other_alphabet: Sequence[str] = ()):
+    """채점에서 확인하는 문자열: 길이 1 ~ check_length인 모든 문자열을 짧은 순(같은 길이는 사전순)으로.
+
+    other_alphabet(제출한 기계의 알파벳)에만 있는 글자가 섞인 문자열도, 두 알파벳을 합친 기호 수로 정한 길이까지 확인한다
+    (finite_check.check_words).
+    """
+    return finite_check.check_words(alphabet, list(other_alphabet), check_length, include_empty=False)
 
 
 def find_tm_counterexample(candidate: TM, reference: TM) -> tuple[str, bool, bool | None] | None:
     """두 기계의 판정이 다른 가장 짧은 문자열 (문자열, 정답 기계의 판정, 후보의 판정)을 찾는다. 없으면 None.
 
     두 튜링 기계가 같은 언어를 받아들이는지는 판정할 수 없는 문제라서, check_words의 문자열만 확인하는 유한 확인이다.
+    확인하는 문자열은 두 기계의 알파벳을 합쳐서 만든다 (후보에만 있는 글자를 받아들이는 기계도 잡아낸다).
     후보의 판정이 None이면 그 문자열에서 TM_CHECK_STEPS번 안에 멈추지 않았다는 뜻이다.
     """
-    for word in check_words(reference.alphabet):
+    for word in check_words(reference.alphabet, candidate.alphabet):
         expected = reference.accepts(word, TM_CHECK_STEPS)
         got = candidate.accepts(word, TM_CHECK_STEPS)
         if got != expected:

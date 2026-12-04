@@ -118,12 +118,22 @@ def grade(stage: Stage, candidate: DFA | NFA | NPDA | TM) -> GradeResult:
     )
 
 
+def _require_valid(candidate: NPDA | TM) -> None:
+    """유한 확인은 후보의 알파벳으로도 확인할 문자열을 만들어서, 오류가 있는 기계(예: λ나 여러 글자가 입력 기호)는
+    채점 결과가 틀릴 수 있다. 화면은 오류를 먼저 고치게 하지만, api.grade를 직접 부르는 경우를 위해 여기서도 막는다."""
+    errors = [i.message for i in candidate.validate() if i.level == "error"]
+    if errors:
+        raise ValueError("기계에 오류가 있어서 채점할 수 없어요: " + " / ".join(errors))
+
+
 def grade_tm(stage: Stage, candidate: TM) -> GradeResult:
     """튜링 기계 채점. 두 튜링 기계가 같은 언어인지는 판정할 수 없는 문제라서,
     길이 1 ~ checked_length의 모든 문자열에서 정답 기계와 판정이 같은지만 확인한다 (빈 문자열은 교재 정의처럼 뺀다).
+    제출한 기계의 알파벳에 스테이지에 없는 글자가 있으면, 그 글자가 섞인 문자열도 더 짧은 길이까지 확인한다 (engine/finite_check.py).
     """
     if not isinstance(candidate, TM):
         raise TypeError("튜링 기계 스테이지에는 튜링 기계로 답해야 해요.")
+    _require_valid(candidate)
     length = check_length(len(stage.alphabet))
     found = find_tm_counterexample(candidate, stage.reference)
     if found is None:
@@ -136,9 +146,11 @@ def grade_tm(stage: Stage, candidate: TM) -> GradeResult:
 def grade_npda(stage: Stage, candidate: NPDA) -> GradeResult:
     """NPDA 채점. 두 npda가 같은 언어인지는 판정할 수 없는 문제라서,
     길이 0 ~ checked_length의 모든 문자열(빈 문자열 포함)에서 정답 기계와 판정이 같은지만 확인한다.
+    제출한 기계의 알파벳에 스테이지에 없는 글자가 있으면, 그 글자가 섞인 문자열도 더 짧은 길이까지 확인한다 (engine/finite_check.py).
     """
     if not isinstance(candidate, NPDA):
         raise TypeError("NPDA 스테이지에는 NPDA로 답해야 해요.")
+    _require_valid(candidate)
     length = npda_engine.check_length(len(stage.alphabet))
     found = npda_engine.find_npda_counterexample(candidate, stage.reference)
     if found is None:

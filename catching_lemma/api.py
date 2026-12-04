@@ -221,6 +221,7 @@ def grade(stage_id: str, machine: dict) -> dict:
 
     too_large가 True면 NFA를 DFA로 바꾸다가 상태가 MAX_DFA_STATES개를 넘어서 채점하지 못한 것이다.
     튜링 기계는 "checked_length"(확인한 문자열 길이의 상한)와 "not_halting"(반례에서 단계 상한 안에 멈추지 않음)도 담는다.
+    NPDA·튜링 기계는 오류가 있는 기계를 넘기면 채점하지 않고 ValueError를 낸다 (유한 확인 결과가 틀릴 수 있어서).
     """
     return asdict(_grade(_find_stage(stage_id), automaton_from_dict(machine)))
 

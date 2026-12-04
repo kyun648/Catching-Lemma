@@ -83,6 +83,7 @@ catching-lemma/
 │   │   ├── nfa.py              # NFA 표현, λ-closure, 실행, 부분집합 구성
 │   │   ├── tm.py               # 튜링 기계: 실행(순간 표현), 검증, 유한 확인 채점
 │   │   ├── npda.py             # NPDA: 비결정 탐색(너비 우선), 받아들이는 갈래의 순간 표현, 유한 확인 채점
+│   │   ├── finite_check.py     # NPDA·튜링 기계 유한 확인에서 확인할 문자열 (두 기계의 알파벳을 합쳐서)
 │   │   ├── pumping_common.py   # 두 펌핑 게임 공통: 계산기, 블록 언어, w 템플릿, 수비·리시브 선택
 │   │   ├── pumping.py          # 정규 펌핑: xyz 분할 분석, 리시브 점수, 증명문
 │   │   └── cfl_pumping.py      # 문맥자유 펌핑: uvxyz 분할 분석, 경우 분류, 경우별 정리 표
@@ -178,10 +179,10 @@ catching-lemma/
 | 자유 연습 실행 | 한 번에 20개, 하나에 50글자 | `app.py` `PRACTICE_MAX_WORDS`, `PRACTICE_MAX_WORD_LENGTH` | 화면 표 크기 |
 | 튜링 기계 실행 (화면) | 2,000번 이동, 순간 표현은 앞쪽 200개 | `engine/tm.py` `MAX_TM_STEPS` | 멈추지 않는 기계가 있어서. 넘으면 "멈추지 않음"으로 표시 |
 | 튜링 기계 실행 입력 (화면) | 100글자 | `engine/tm.py` `MAX_TM_WORD_LENGTH` | 순간 표현 하나가 테이프 전체를 담아서 입력 길이 × 200개만큼 글자를 만듦. 입력칸이 이 길이까지만 받고, `api.run`도 더 긴 입력은 거부 (채점은 길이 8 이하라 영향 없음) |
-| 튜링 기계 채점 | 문자열 하나에 1,000번 이동, 1,100개 안에 전부 드는 길이(최대 8)까지의 모든 문자열 | `engine/tm.py` `TM_CHECK_STEPS`, `TM_CHECK_WORDS`, `TM_CHECK_MAX_LENGTH` | 기호 2개는 길이 8, 3개는 6. 정답 기계가 모든 확인 문자열에서 멈추는지 `tests/test_stages.py`가 확인 |
+| 튜링 기계 채점 | 문자열 하나에 1,000번 이동, 1,100개 안에 전부 드는 길이(최대 8)까지의 모든 문자열 | `engine/tm.py` `TM_CHECK_STEPS`, `TM_CHECK_WORDS`, `TM_CHECK_MAX_LENGTH` | 기호 2개는 길이 8, 3개는 6. 정답 기계가 모든 확인 문자열에서 멈추는지 `tests/test_stages.py`가 확인. 제출한 기계에만 있는 글자가 섞인 문자열은 두 알파벳을 합친 기호 수로 정한 길이까지 더 확인 (`engine/finite_check.py`) |
 | NPDA 스택 높이 | 입력 길이 × 3 + 12 | `engine/npda.py` `STACK_PER_SYMBOL`, `MAX_STACK_EXTRA` | λ 전이로 스택을 끝없이 쌓는 갈래를 끊음. 넘는 갈래는 버리고 거부로 봄 (한 글자에 기호를 3개까지 쌓는 설계는 잘리지 않음) |
 | NPDA 실행 (화면) | 순간 표현 20,000개, 입력 100글자 | `engine/npda.py` `MAX_NPDA_CONFIGS`, `MAX_NPDA_WORD_LENGTH` | 넘으면 "판정하지 못함"으로 표시. 입력칸이 100글자까지만 받고 `api.run`도 더 긴 입력은 거부 |
-| NPDA 채점 | 문자열 하나에 순간 표현 5,000개, 1,100개 안에 전부 드는 길이(최대 9)까지의 모든 문자열(빈 문자열 포함) | `engine/npda.py` `NPDA_CHECK_CONFIGS`, `NPDA_CHECK_WORDS`, `NPDA_CHECK_MAX_LENGTH` | 기호 2개는 길이 9, 3개는 6. 정답 기계는 확인 문자열마다 순간 표현 43개 이하 |
+| NPDA 채점 | 문자열 하나에 순간 표현 5,000개, 1,100개 안에 전부 드는 길이(최대 9)까지의 모든 문자열(빈 문자열 포함) | `engine/npda.py` `NPDA_CHECK_CONFIGS`, `NPDA_CHECK_WORDS`, `NPDA_CHECK_MAX_LENGTH` | 기호 2개는 길이 9, 3개는 6. 정답 기계는 확인 문자열마다 순간 표현 43개 이하. 제출한 기계에만 있는 글자가 섞인 문자열은 두 알파벳을 합친 기호 수로 정한 길이까지 더 확인 (`engine/finite_check.py`) |
 | 불러오는 기계 파일 | 2만 글자, 상태 30개 | `api.py` `MAX_LOADED_MACHINE_CHARS`, `MAX_LOADED_STATES` | 전이표 화면 크기와 확인 시간 |
 
 DFA·NFA의 상태 수와 전이표 크기에는 아직 상한이 없습니다. 각자 자기 PC에서 실행하는 것을 전제로 해서, 여러 사람이 동시에 접속하는 배포를 할 때 함께 정할 예정입니다.

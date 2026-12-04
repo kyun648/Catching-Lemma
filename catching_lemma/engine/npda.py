@@ -29,8 +29,10 @@ transitions의 각 항목은 [상태, 읽을 기호 또는 λ, 스택 맨 위, �
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from . import finite_check
 from .dfa import Issue
 from .nfa import LAMBDA
 
@@ -125,6 +127,13 @@ class NPDA:
         for sym in self.stack_alphabet:
             if len(sym) != 1 or sym.isspace() or sym in (",", LAMBDA):
                 issues.append(Issue("error", f"스택 기호 '{sym}'는 쉼표·빈칸·{LAMBDA}가 아닌 한 글자여야 해요."))
+        # 입력 기호도 같은 검사를 한다. λ가 입력 기호면 '읽지 않고 움직이는 전이'와 구별할 수 없고,
+        # 여러 글자나 빈 기호, 중복이 있으면 채점에서 확인하는 문자열이 겹치거나 순서가 깨진다 (finite_check)
+        for sym in self.alphabet:
+            if not isinstance(sym, str) or len(sym) != 1 or sym.isspace() or sym in (",", LAMBDA):
+                issues.append(Issue("error", f"입력 기호 '{sym}'는 쉼표·빈칸·{LAMBDA}가 아닌 한 글자여야 해요."))
+        if len(set(self.alphabet)) != len(self.alphabet):
+            issues.append(Issue("error", "같은 입력 기호가 두 번 이상 있어요."))
         if self.start not in state_set:
             issues.append(Issue("error", "시작 상태를 정해주세요."))
         for s in sorted(self.accept - state_set):
@@ -221,23 +230,23 @@ def check_length(symbol_count: int) -> int:
     return length
 
 
-def check_words(alphabet: list[str]):
-    """채점에서 확인하는 문자열: 빈 문자열부터 길이 check_length까지 짧은 순(같은 길이는 사전순)."""
-    symbols = sorted(alphabet)
-    words = [""]
-    yield ""
-    for _ in range(check_length(len(symbols))):
-        words = [w + sym for w in words for sym in symbols]
-        yield from words
+def check_words(alphabet: Sequence[str], other_alphabet: Sequence[str] = ()):
+    """채점에서 확인하는 문자열: 빈 문자열부터 길이 check_length까지 짧은 순(같은 길이는 사전순).
+
+    other_alphabet(제출한 기계의 알파벳)에만 있는 글자가 섞인 문자열도, 두 알파벳을 합친 기호 수로 정한 길이까지 확인한다
+    (finite_check.check_words).
+    """
+    return finite_check.check_words(alphabet, list(other_alphabet), check_length, include_empty=True)
 
 
 def find_npda_counterexample(candidate: NPDA, reference: NPDA) -> tuple[str, bool, bool | None] | None:
     """두 기계의 판정이 다른 가장 짧은 문자열 (문자열, 정답 기계의 판정, 후보의 판정). 없으면 None.
 
     두 npda가 같은 언어를 받아들이는지는 판정할 수 없는 문제라서 check_words의 문자열만 확인하는 유한 확인이다.
+    확인하는 문자열은 두 기계의 알파벳을 합쳐서 만든다 (후보에만 있는 글자를 받아들이는 기계도 잡아낸다).
     후보의 판정이 None이면 그 문자열에서 순간 표현 수 상한(NPDA_CHECK_CONFIGS)에 걸렸다는 뜻이다.
     """
-    for word in check_words(reference.alphabet):
+    for word in check_words(reference.alphabet, candidate.alphabet):
         expected = reference.accepts(word, NPDA_CHECK_CONFIGS)
         got = candidate.accepts(word, NPDA_CHECK_CONFIGS)
         if got != expected:

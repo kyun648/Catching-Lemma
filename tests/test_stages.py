@@ -195,3 +195,40 @@ def test_npda_counterexample_reports_stack_height_cut():
     # 상한과 상관없이 틀린 기계는 stack_cut이 아니다
     assert not grade(stage, NPDA.from_dict({"type": "npda", "states": ["q0"], "alphabet": ["a", "b"], "start": "q0",
                                             "accept": [], "transitions": []})).stack_cut
+
+
+def test_finite_check_catches_letters_outside_the_stage_alphabet():
+    """정답 기계에 알파벳 c와 'c를 읽으면 종료 상태로' 전이를 더한 기계는 c를 받아들이므로 정답이 아니다.
+    채점 문자열을 두 기계의 알파벳을 합쳐서 만들기 때문에 잡아낸다 (DFA·NFA 채점과 같은 방식)."""
+    npda_stage = next(s for s in NPDA_STAGES if s.id == "npda-01")
+    data = npda_stage.reference.to_dict()
+    data["alphabet"] = data["alphabet"] + ["c"]
+    data["transitions"].append(["q0", "c", "z", "q2", "z"])
+    extra = NPDA.from_dict(data)
+    assert extra.validate() == [] and extra.accepts("c")
+    result = grade(npda_stage, extra)
+    assert not result.correct and result.counterexample == "c" and result.expected is False
+
+    tm_stage = next(s for s in TM_STAGES if s.id == "tm-01")
+    data = tm_stage.reference.to_dict()
+    data["alphabet"] = data["alphabet"] + ["c"]
+    data["tape_alphabet"] = data["tape_alphabet"] + ["c"]
+    accept = sorted(data["accept"])[0]
+    data["transitions"].setdefault(data["start"], {})["c"] = [accept, "c", "R"]
+    extra = TM.from_dict(data)
+    assert not any(i.level == "error" for i in extra.validate()) and extra.accepts("c")
+    result = grade(tm_stage, extra)
+    assert not result.correct and result.counterexample == "c" and result.expected is False
+
+
+def test_finite_check_words_keep_stage_coverage_and_stay_small():
+    """스테이지 알파벳만 쓴 문자열은 전과 똑같이 확인하고, 다른 글자가 섞인 문자열은 합친 기호 수로 정한 길이까지만 더한다.
+    글자가 아주 많은 기계도 확인할 문자열이 상한 근처에서 멈춘다."""
+    plain = list(npda_engine.check_words(["a", "b"]))
+    mixed = list(npda_engine.check_words(["a", "b"], ["a", "b", "c"]))
+    assert [w for w in mixed if "c" not in w] == plain  # 스테이지 문자열은 그대로 (길이 9까지)
+    with_c = [w for w in mixed if "c" in w]
+    assert with_c[0] == "c" and max(map(len, with_c)) == npda_engine.check_length(3)  # 길이 6까지
+    assert mixed == sorted(mixed, key=lambda w: (len(w), w))  # 짧은 순, 같은 길이는 사전순
+    many = list(npda_engine.check_words(["a", "b"], [chr(c) for c in range(ord("c"), ord("c") + 40)]))
+    assert len(many) < 2 * npda_engine.NPDA_CHECK_WORDS

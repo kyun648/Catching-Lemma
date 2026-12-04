@@ -143,3 +143,19 @@ def test_counterexample_is_shortest_disagreement():
     """예제 7.2와 7.5는 빈 문자열에서 처음 갈린다."""
     assert find_npda_counterexample(EXAMPLE_7_5, EXAMPLE_7_2) == ("", True, False)
     assert find_npda_counterexample(EXAMPLE_7_2, EXAMPLE_7_2) is None
+
+
+@pytest.mark.parametrize("alphabet, part", [
+    (["a", L], f"입력 기호 '{L}'"),
+    (["a", ""], "입력 기호 ''"),
+    (["a", "ab"], "입력 기호 'ab'"),
+    (["a", ","], "입력 기호 ','"),
+    (["a", " "], "입력 기호 ' '"),
+    (["a", "a"], "같은 입력 기호"),
+])
+def test_validate_checks_input_symbols(alphabet, part):
+    """입력 기호도 스택 기호처럼 한 글자이고 쉼표·빈칸·λ가 아니어야 하며, 중복이 없어야 한다.
+    λ가 입력 기호면 '읽지 않고 움직이는 전이'와 구별할 수 없고, 여러 글자·빈 기호·중복은 채점 문자열을 겹치게 한다."""
+    m = NPDA.from_dict({"type": "npda", "states": ["q0"], "alphabet": alphabet, "start": "q0", "accept": [],
+                        "transitions": []})
+    assert any(part in i.message and i.level == "error" for i in m.validate())
