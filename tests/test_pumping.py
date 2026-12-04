@@ -18,6 +18,7 @@ from catching_lemma.engine.pumping import (
 )
 from catching_lemma.engine.pumping_common import (
     SMASH_VALUES,
+    TOUGH_MARGIN,
     BlockLanguage,
     ExpressionError,
     TemplateError,
@@ -175,7 +176,8 @@ def test_choose_defense_prefers_toughest():
     rng = random.Random(0)
     split, mode = choose_defense(splits, rng, random_rate=0.0)
     assert mode == "tough"
-    assert len(split.breaking) == min(len(s.breaking) for s in splits)
+    fewest = min(len(s.breaking) for s in splits)
+    assert fewest > 0 and len(split.breaking) <= fewest + TOUGH_MARGIN  # 막을 수 있는 분할이 없어서 여유를 둔다
 
 
 def test_choose_defense_random_mode():

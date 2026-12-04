@@ -12,6 +12,7 @@ from catching_lemma.engine.pumping_common import (
     choose_defense,
     mistake_rate,
     pick_receive,
+    pick_smash,
     winning_receives,
 )
 
@@ -69,14 +70,32 @@ def test_choose_defense_works_for_both_split_shapes():
     rng = random.Random(0)
     regular = [Split(0, 1, [0, 2]), Split(1, 2, [])]
     assert choose_defense(regular, rng, random_rate=0.0) == (regular[1], "tough")
-    cfl = [CFLSplit((0, 1, 1, 2), (0,)), CFLSplit((1, 2, 2, 3), (0, 2))]
-    assert choose_defense(cfl, rng, random_rate=0.0) == (cfl[0], "tough")
+    cfl = [CFLSplit((0, 1, 1, 2), (0,)), CFLSplit((1, 2, 2, 3), (0, 2)), CFLSplit((0, 2, 2, 3), (0, 2, 3))]
+    picked = {choose_defense(cfl, random.Random(seed), random_rate=0.0) for seed in range(50)}
+    # 막을 수 있는 분할이 없으면 통하는 i가 가장 적은 수(1)와 하나 많은 수(2)까지 고르고, 3개인 분할은 고르지 않는다
+    assert picked == {(cfl[0], "tough"), (cfl[1], "tough")}
+
+
+def test_choose_defense_always_takes_an_unbreakable_split():
+    """어떤 i도 통하지 않는 분할이 있으면 언제나 그중에서 고른다 (여유 TOUGH_MARGIN은 이때 쓰지 않는다)."""
+    splits = [Split(0, 1, [0]), Split(1, 2, []), Split(2, 3, [])]
+    for seed in range(50):
+        split, mode = choose_defense(splits, random.Random(seed), random_rate=0.0)
+        assert mode == "tough" and split.breaking == []
+
+
+def test_pick_smash():
+    assert pick_smash([], random.Random(0)) is None
+    assert pick_smash([2, 0, 3]) == 0  # rng가 없으면 가장 작은 i
+    assert {pick_smash([0, 2, 3], random.Random(seed)) for seed in range(50)} == {0, 2, 3}
 
 
 def test_pick_receive_and_winning_receives_use_only_scores():
     scores = (ReceiveScore("aabb", 3, 3), ReceiveScore("aaabbb", 3, 3), ReceiveScore("ab", 1, 2))
     best = pick_receive(scores, random.Random(0), rate=0.0)
-    assert best.word == "aabb" and best.mode == "best" and best.winning  # 동률이면 짧은 것
+    assert best.word in ("aabb", "aaabbb") and best.mode == "best" and best.winning
+    # 비율이 같은 최선의 w는 길이와 상관없이 모두 나온다 (같은 m이어도 매번 같은 리시브가 나오지 않게)
+    assert {pick_receive(scores, random.Random(seed), rate=0.0).word for seed in range(50)} == {"aabb", "aaabbb"}
     mistake = pick_receive(scores, random.Random(0), rate=1.0)
     assert mistake.word == "ab" and mistake.mode == "mistake" and not mistake.winning
     assert winning_receives(scores) == (["aabb", "aaabbb"], 3)

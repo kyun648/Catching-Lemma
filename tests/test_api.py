@@ -110,7 +110,8 @@ def test_grade_correct_and_wrong():
     right = api.grade("nfa-01", NFA_SECOND_LAST_A)
     assert right == {"correct": True, "counterexample": None, "expected": None,
                      "used_states": 3, "optimal_states": 4, "too_large": False,
-                     "checked_length": None, "not_halting": False}  # 뒤의 두 값은 튜링 기계 채점에서만 쓴다
+                     "checked_length": None, "not_halting": False,
+                     "search_limit": False, "stack_cut": False}  # 뒤의 네 값은 튜링 기계·NPDA 채점에서만 쓴다
 
 
 def test_grade_unknown_stage():
@@ -259,6 +260,15 @@ def test_pumping_computer_receive():
         assert r["ok"] and len(r["word"]) >= 3 and r["mode"] in {"best", "mistake"}
     assert api.pumping_computer_receive("pump-01", 0)["ok"] is False
     assert api.pumping_computer_receive("pump-01", api.MAX_SERVE + 1)["ok"] is False
+
+
+def test_computer_smash_with_seed_picks_any_breaking_i():
+    """seed를 주면 통하는 i 중 무작위 (aⁿbⁿ에서 y가 a 한 글자면 i = 0, 2, 3, ... 모두 통한다). 없으면 가장 작은 i."""
+    assert api.pumping_computer_smash("pump-01", "aaabbb", 3, 0, 1)["i"] == 0
+    picked = {api.pumping_computer_smash("pump-01", "aaabbb", 3, 0, 1, seed=s)["i"] for s in range(60)}
+    assert len(picked) > 1 and 1 not in picked
+    picked = {api.cfl_computer_smash("cfl-01", "aaabbbccc", 3, [2, 3, 4, 5], seed=s)["i"] for s in range(60)}
+    assert len(picked) > 1
 
 
 def test_pumping_computer_smash_on_regular_language():
@@ -704,6 +714,8 @@ def test_parse_tm_cell():
     assert api.parse_tm_cell(None) == {"ok": True, "move": None}
     assert api.parse_tm_cell(" q1, x , r ") == {"ok": True, "move": ["q1", "x", "R"]}
     assert api.parse_tm_cell(f"q1, {api.BLANK}, L")["move"] == ["q1", api.BLANK, "L"]
+    # 키보드로 □를 적기 어려워서 _를 적으면 □로 바꾼다
+    assert api.parse_tm_cell("q1, _, L")["move"] == ["q1", api.BLANK, "L"]
     for bad in ("q1", "q1, x", "q1, xy, R", "q1, x, S", "q1, , R", "q1, x, R, R"):
         assert not api.parse_tm_cell(bad)["ok"], bad
 
@@ -747,3 +759,71 @@ def test_turing_machine_stage_list_hides_reference():
     stages = api.list_stages("tm")
     assert [s["id"] for s in stages] == ["tm-01", "tm-02", "tm-03"]
     assert all("reference" not in s for s in stages)
+
+
+# ---------- NPDA ----------
+
+NPDA_ANBN = {"type": "npda", "states": ["q0", "q1", "q2"], "alphabet": ["a", "b"], "stack_alphabet": ["z", "1"],
+             "start": "q0", "accept": ["q2"],
+             "transitions": [["q0", "a", "z", "q0", "1z"], ["q0", "a", "1", "q0", "11"], ["q0", "b", "1", "q1", ""],
+                             ["q1", "b", "1", "q1", ""], ["q0", "λ", "z", "q2", "z"], ["q1", "λ", "z", "q2", "z"]]}
+
+
+def test_run_npda_returns_accepting_path():
+    result = api.run(NPDA_ANBN, "ab")
+    assert result["type"] == "npda" and result["accepted"] and result["outcome"] == "accept"
+    assert result["trace"] == [["q0", "ab", "z"], ["q0", "b", "1z"], ["q1", "λ", "z"], ["q2", "λ", "z"]]
+    assert roundtrips_as_json(result)
+    rejected = api.run(NPDA_ANBN, "aab")
+    assert rejected["outcome"] == "reject" and rejected["trace"] == [] and not rejected["cut"]
+
+
+def test_run_npda_rejects_too_long_input():
+    with pytest.raises(ValueError):
+        api.run(NPDA_ANBN, "a" * (api.MAX_NPDA_WORD_LENGTH + 1))
+
+
+def test_grade_refuses_invalid_npda_and_tm():
+    """유한 확인은 제출한 기계의 알파벳으로도 문자열을 만들어서, 오류가 있는 기계는 채점하지 않고 ValueError를 낸다.
+    예: 입력 기호에 λ가 있으면 정답 기계도 문자열 "λ"를 λ 전이로 받아들일 수 있어서 기대 판정이 틀린다."""
+    with pytest.raises(ValueError, match="오류가 있어서 채점할 수 없어요"):
+        api.grade("npda-01", dict(NPDA_ANBN, alphabet=["a", "b", "λ"]))
+    bad_tm = {"type": "tm", "states": ["q0"], "alphabet": ["a", "b", "ab"], "start": "q0", "accept": [], "transitions": {}}
+    with pytest.raises(ValueError, match="오류가 있어서 채점할 수 없어요"):
+        api.grade("tm-01", bad_tm)
+
+
+def test_grade_npda():
+    right = api.grade("npda-01", NPDA_ANBN)
+    assert right["correct"] and right["checked_length"] == 9 and not right["search_limit"]
+    assert roundtrips_as_json(right)
+    wrong = api.grade("npda-02", NPDA_ANBN)
+    assert not wrong["correct"] and wrong["counterexample"] == "ba" and wrong["expected"] is True
+
+
+@pytest.mark.parametrize("row, expected", [
+    (("q0", "a", "z", "q1", "1z"), {"ok": True, "rule": ["q0", "a", "z", "q1", "1z"]}),
+    (("q0", "λ", "z", "q1", None), {"ok": True, "rule": ["q0", "λ", "z", "q1", ""]}),
+    (("q0", "a", "1", "q1", " λ "), {"ok": True, "rule": ["q0", "a", "1", "q1", ""]}),
+    (("q0", "a", "z", "q1", "1 z"), {"ok": True, "rule": ["q0", "a", "z", "q1", "1z"]}),
+    ((None, None, None, None, None), {"ok": True, "rule": None}),
+    (("", "", "", "", ""), {"ok": True, "rule": None}),
+])
+def test_parse_npda_row(row, expected):
+    assert api.parse_npda_row(*row) == expected
+
+
+@pytest.mark.parametrize("row, part", [
+    (("q0", None, "z", "q1", "1z"), "모두 골라주세요"),
+    ((None, None, None, None, "1z"), "모두 골라주세요"),
+    (("q0", "a", "z", "q1", "1λ"), "혼자 적을 때만"),
+])
+def test_parse_npda_row_errors(row, part):
+    result = api.parse_npda_row(*row)
+    assert not result["ok"] and part in result["error"]
+
+
+def test_npda_diagram_uses_textbook_labels():
+    dot = api.diagram(NPDA_ANBN, counterexample="ab")
+    assert '"q0" -> "q1" [label="b, 1, λ"]' in dot
+    assert '"q0" -> "q0" [label="a, 1, 11\\na, z, 1z"]' in dot

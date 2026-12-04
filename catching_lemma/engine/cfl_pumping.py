@@ -16,6 +16,7 @@ vxy가 w 어디에나 올 수 있어서 수비 코스가 정규 게임보다 수
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
 from math import comb
 
@@ -30,6 +31,7 @@ from .pumping_common import (
     expand_template,
     max_receive_length,
     parse_template,
+    pick_smash,
 )
 
 Cuts = tuple[int, int, int, int]
@@ -138,12 +140,12 @@ def analyze_cfl_splits(language: BlockLanguage, word: str, m: int) -> list[CFLSp
     ]
 
 
-def cfl_computer_smash(language: BlockLanguage, word: str, cuts: Cuts) -> int | None:
-    """컴퓨터의 스매시: 분할을 L 밖으로 보내는 가장 작은 i. 없으면 None (막는 쪽 득점)."""
-    for i in SMASH_VALUES:
-        if not language.contains(cfl_pump(word, cuts, i)):
-            return i
-    return None
+def cfl_computer_smash(language: BlockLanguage, word: str, cuts: Cuts, rng: random.Random | None = None) -> int | None:
+    """컴퓨터의 스매시: 분할을 L 밖으로 보내는 i. 없으면 None (막는 쪽 득점).
+
+    rng를 주면 통하는 i 중 무작위, 없으면 가장 작은 i (pumping_common.pick_smash).
+    """
+    return pick_smash([i for i in SMASH_VALUES if not language.contains(cfl_pump(word, cuts, i))], rng)
 
 
 # ---------- 막는 쪽: 컴퓨터의 리시브 ----------

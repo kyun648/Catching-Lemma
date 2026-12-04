@@ -23,11 +23,14 @@ M = (Q, Σ, Γ, δ, q0, □, F)
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from . import finite_check
 from .dfa import Issue
 
 BLANK = "□"
+BLANK_ALIAS = "_"  # 키보드로 □를 적기 어려워서, 편집기에서 _를 적으면 □로 바꾼다. 그래서 _는 테이프 기호로 쓰지 않는다
 MOVES = ("L", "R")
 MAX_TM_STEPS = 2000  # 화면에서 한 번 실행할 때 허용하는 이동 수. 넘으면 "멈추지 않음(상한)"으로 본다
 MAX_TM_WORD_LENGTH = 100  # 화면에서 실행하는 입력의 최대 길이. 순간 표현 하나가 테이프 전체를 담아서, 길이 × 200개만큼 글자를 만든다
@@ -116,6 +119,8 @@ class TM:
         for sym in self.tape_alphabet:
             if len(sym) != 1 or sym.isspace() or sym == ",":
                 issues.append(Issue("error", f"테이프 기호 '{sym}'는 쉼표와 빈칸이 아닌 한 글자여야 해요."))
+            elif sym == BLANK_ALIAS:
+                issues.append(Issue("error", f"'{BLANK_ALIAS}'는 빈칸 {BLANK}을 키보드로 적는 기호라서 테이프 기호로 쓸 수 없어요."))
         if BLANK in self.alphabet:
             issues.append(Issue("error", f"빈칸 {BLANK}은 입력 기호가 될 수 없어요."))
         if self.start not in state_set:
@@ -212,23 +217,27 @@ def check_length(symbol_count: int) -> int:
     return length
 
 
-def check_words(alphabet: list[str]):
-    """채점에서 확인하는 문자열: 길이 1 ~ check_length인 모든 문자열을 짧은 순(같은 길이는 사전순)으로."""
-    symbols = sorted(alphabet)
-    words = [""]
-    for _ in range(check_length(len(symbols))):
-        words = [w + sym for w in words for sym in symbols]
-        yield from words
+def check_words(alphabet: Sequence[str], other_alphabet: Sequence[str] = ()):
+    """채점에서 확인하는 문자열: 길이 1 ~ check_length인 모든 문자열을 짧은 순(같은 길이는 사전순)으로.
+
+    other_alphabet(제출한 기계의 알파벳)에만 있는 글자가 섞인 문자열도, 두 알파벳을 합친 기호 수로 정한 길이까지 확인한다
+    (finite_check.check_words).
+    """
+    return finite_check.check_words(alphabet, list(other_alphabet), check_length, include_empty=False)
 
 
 def find_tm_counterexample(candidate: TM, reference: TM) -> tuple[str, bool, bool | None] | None:
     """두 기계의 판정이 다른 가장 짧은 문자열 (문자열, 정답 기계의 판정, 후보의 판정)을 찾는다. 없으면 None.
 
     두 튜링 기계가 같은 언어를 받아들이는지는 판정할 수 없는 문제라서, check_words의 문자열만 확인하는 유한 확인이다.
+    확인하는 문자열은 두 기계의 알파벳을 합쳐서 만든다 (후보에만 있는 글자를 받아들이는 기계도 잡아낸다).
+    정답 기계의 알파벳 밖의 글자가 섞인 문자열은 스테이지 언어에 들지 않으므로, 정답 기계를 돌리지 않고 거부로 본다
+    (정답 기계는 작업용 표식 x, y 같은 테이프 기호를 읽으면 받아들일 수도 있어서).
     후보의 판정이 None이면 그 문자열에서 TM_CHECK_STEPS번 안에 멈추지 않았다는 뜻이다.
     """
-    for word in check_words(reference.alphabet):
-        expected = reference.accepts(word, TM_CHECK_STEPS)
+    reference_letters = set(reference.alphabet)
+    for word in check_words(reference.alphabet, candidate.alphabet):
+        expected = reference.accepts(word, TM_CHECK_STEPS) if reference_letters.issuperset(word) else False
         got = candidate.accepts(word, TM_CHECK_STEPS)
         if got != expected:
             return word, bool(expected), got

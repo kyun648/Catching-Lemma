@@ -289,17 +289,33 @@ class Defense(Protocol):
 
 D = TypeVar("D", bound=Defense)
 
+TOUGH_MARGIN = 1  # 통하는 i가 가장 적은 수보다 이만큼 많은 분할까지 '까다로운 코스'로 본다 (막을 수 있는 분할이 없을 때만)
+
 
 def choose_defense(splits: list[D], rng: random.Random, random_rate: float = 0.2) -> tuple[D, str]:
     """Lemma의 수비(분할) 선택. 정규(Split)·문맥자유(CFLSplit) 분할 모두에 쓴다.
 
-    기본은 가장 까다로운 코스: 통하는 i가 가장 적은 분할 (동률이면 그중 무작위).
+    기본은 까다로운 코스: 어떤 i도 통하지 않는 분할이 있으면 그중 무작위.
+    없으면 통하는 i가 가장 적은 분할과, 그보다 하나 많은 분할 중 무작위로 고른다 (TOUGH_MARGIN).
+    분할을 본 뒤에 i를 고르므로, 통하는 i가 하나라도 있는 분할은 제대로 두면 언제나 뚫린다.
+    그래서 여유를 하나 둬도 승패는 그대로이고, 같은 w에 매번 같은 분할이 나오는 것만 줄어든다.
     random_rate 확률로 아무 분할이나 고른다. 이때 운 좋은 득점이 생길 수 있어서, 화면에서 수비 코스 분석으로 알려준다.
     """
     if rng.random() < random_rate:
         return rng.choice(splits), "random"
     fewest = min(len(s.breaking) for s in splits)
-    return rng.choice([s for s in splits if len(s.breaking) == fewest]), "tough"
+    limit = fewest if fewest == 0 else fewest + TOUGH_MARGIN
+    return rng.choice([s for s in splits if len(s.breaking) <= limit]), "tough"
+
+
+def pick_smash(breaking: Sequence[int], rng: random.Random | None = None) -> int | None:
+    """컴퓨터의 스매시: 분할을 L 밖으로 보내는 i 중 하나. 없으면 None (막는 쪽 득점).
+
+    rng를 주면 통하는 i 중 무작위로 고른다 (어느 i든 득점은 같아서 세기는 그대로다). 없으면 가장 작은 i.
+    """
+    if not breaking:
+        return None
+    return rng.choice(list(breaking)) if rng is not None else min(breaking)
 
 
 def mistake_rate(point: int) -> float:
@@ -357,7 +373,9 @@ class ReceiveChoice:
 def pick_receive(scores: tuple[ReceiveScore, ...], rng: random.Random, rate: float) -> ReceiveChoice | None:
     """컴퓨터(깨는 쪽)의 리시브 선택. 분할 모양과 상관없이 후보 w의 점수만 보고 고른다.
 
-    기본은 뚫을 수 있는 수비 코스의 비율이 가장 높은 w (동률이면 가장 짧은 것들 중 무작위).
+    기본은 뚫을 수 있는 수비 코스의 비율이 가장 높은 w (동률이면 그중 무작위).
+    동률인 w를 길이와 상관없이 고르는 것은, 같은 m을 서브할 때마다 다른 리시브가 나오게 하려는 것이다
+    (가장 짧은 것만 고르면 대부분의 스테이지에서 후보가 하나뿐이라 매번 같은 w가 나왔다). 비율이 같으니 세기는 그대로다.
     rate 확률로 그보다 약한 w를 고른다 (실수). 후보가 없으면 None.
     점수는 각 게임 모듈이 계산한다 (pumping.receive_scores, cfl_pumping.cfl_receive_scores).
     """
@@ -369,9 +387,7 @@ def pick_receive(scores: tuple[ReceiveScore, ...], rng: random.Random, rate: flo
         weaker = [w for w, r in ratio.items() if r < best] or list(ratio)
         word, mode = rng.choice(weaker), "mistake"
     else:
-        top = [w for w, r in ratio.items() if r == best]
-        shortest = min(len(w) for w in top)
-        word, mode = rng.choice([w for w in top if len(w) == shortest]), "best"
+        word, mode = rng.choice([w for w, r in ratio.items() if r == best]), "best"
     return ReceiveChoice(word=word, mode=mode, winning=ratio[word] == 1.0)
 
 

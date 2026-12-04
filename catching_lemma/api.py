@@ -17,16 +17,21 @@ from functools import lru_cache
 from .diagram import to_dot
 from .engine import (
     BLANK,
+    BLANK_ALIAS,
     LAMBDA,
     MAX_DFA_STATES,
+    MAX_NPDA_CONFIGS,
     MAX_TM_STEPS,
     NFA,
+    NPDA,
+    STACK_START,
     TM,
     TooManyStatesError,
     automaton_from_dict,
     minimal_state_count,
 )
 from .engine.tm import MAX_TM_WORD_LENGTH, TM_CHECK_STEPS
+from .engine.npda import MAX_NPDA_WORD_LENGTH, MAX_STACK_EXTRA, NPDA_CHECK_CONFIGS, STACK_PER_SYMBOL
 from .engine.pumping import (
     analyze_splits,
     best_receives,
@@ -67,10 +72,18 @@ from .stages import MAX_SERVE, PumpingStage, Stage, grade as _grade, load_pumpin
 __all__ = [
     "LAMBDA",
     "BLANK",
+    "BLANK_ALIAS",
     "MAX_TM_STEPS",
     "MAX_TM_WORD_LENGTH",
     "TM_CHECK_STEPS",
     "parse_tm_cell",
+    "STACK_START",
+    "MAX_NPDA_CONFIGS",
+    "MAX_STACK_EXTRA",
+    "STACK_PER_SYMBOL",
+    "NPDA_CHECK_CONFIGS",
+    "MAX_NPDA_WORD_LENGTH",
+    "parse_npda_row",
     "MAX_DFA_STATES",
     "list_stages",
     "normalize",
@@ -170,8 +183,20 @@ def run(machine: dict, word: str) -> dict:
         튜링 기계: 순간 표현 목록 (헤드는 [상태] 바로 뒤 글자 위). 앞쪽 200개까지만 담고, 넘으면 truncated가 True다.
         MAX_TM_STEPS번 안에 멈추지 않으면 outcome이 "limit"이다. 빈 문자열은 실행은 하지만 교재 정의처럼 받아들이지 않는다.
         입력이 MAX_TM_WORD_LENGTH글자보다 길면 ValueError를 낸다 (화면이 먼저 확인한다).
+    {"type": "npda", "accepted": bool, "outcome": "accept" | "reject" | "limit", "explored": int, "cut": bool,
+     "trace": [["q0", "aabb", "z"], ["q0", "abb", "1z"], ...]}
+        NPDA: 받아들이면 받아들이는 갈래 하나의 순간 표현 (상태, 남은 입력, 스택: 맨 왼쪽이 맨 위). 아니면 빈 목록이다.
+        "limit"은 살펴본 순간 표현이 MAX_NPDA_CONFIGS개에 이르러 판정하지 못했다는 뜻이다.
+        "cut"은 스택이 입력 길이 × STACK_PER_SYMBOL + MAX_STACK_EXTRA보다 높아져서 버린 갈래가 있었는지다.
+        입력이 MAX_NPDA_WORD_LENGTH글자보다 길면 ValueError를 낸다 (화면이 먼저 확인한다).
     """
     automaton = automaton_from_dict(machine)
+    if isinstance(automaton, NPDA):
+        if len(word) > MAX_NPDA_WORD_LENGTH:
+            raise ValueError(f"NPDA는 {MAX_NPDA_WORD_LENGTH}글자까지만 실행해요 (입력 {len(word)}글자).")
+        result = automaton.run(word)
+        return {"type": "npda", "accepted": result.accepted, "outcome": result.outcome, "explored": result.explored,
+                "cut": result.cut, "trace": [list(conf) for conf in result.path]}
     if isinstance(automaton, TM):
         if len(word) > MAX_TM_WORD_LENGTH:
             raise ValueError(f"튜링 기계는 {MAX_TM_WORD_LENGTH}글자까지만 실행해요 (입력 {len(word)}글자).")
@@ -196,6 +221,7 @@ def grade(stage_id: str, machine: dict) -> dict:
 
     too_large가 True면 NFA를 DFA로 바꾸다가 상태가 MAX_DFA_STATES개를 넘어서 채점하지 못한 것이다.
     튜링 기계는 "checked_length"(확인한 문자열 길이의 상한)와 "not_halting"(반례에서 단계 상한 안에 멈추지 않음)도 담는다.
+    NPDA·튜링 기계는 오류가 있는 기계를 넘기면 채점하지 않고 ValueError를 낸다 (유한 확인 결과가 틀릴 수 있어서).
     """
     return asdict(_grade(_find_stage(stage_id), automaton_from_dict(machine)))
 
@@ -204,7 +230,7 @@ def parse_tm_cell(text) -> dict:
     """튜링 기계 전이표의 칸 하나 '다음 상태, 쓸 기호, L 또는 R'을 읽는다.
 
     {"ok": True, "move": [상태, 기호, "L" | "R"] 또는 None(빈칸)} / {"ok": False, "error": str}
-    쓸 기호에 빈칸을 쓰려면 □를 적는다. 이동은 소문자로 적어도 된다.
+    쓸 기호에 빈칸을 쓰려면 □를 적는다. 키보드로 적기 쉽게 _(BLANK_ALIAS)를 적어도 □로 바꾼다. 이동은 소문자로 적어도 된다.
     """
     if not isinstance(text, str) or not text.strip():
         return {"ok": True, "move": None}
@@ -213,10 +239,33 @@ def parse_tm_cell(text) -> dict:
         return {"ok": False, "error": f"'{text.strip()}': '다음 상태, 쓸 기호, L 또는 R' 세 가지를 쉼표로 나눠 적어주세요 (예: q1, x, R)."}
     state, write, move = parts[0], parts[1], parts[2].upper()
     if len(write) != 1:
-        return {"ok": False, "error": f"'{text.strip()}': 쓸 기호는 한 글자여야 해요 (빈칸은 {BLANK})."}
+        return {"ok": False, "error": f"'{text.strip()}': 쓸 기호는 한 글자여야 해요 (빈칸은 {BLANK} 또는 {BLANK_ALIAS})."}
     if move not in ("L", "R"):
         return {"ok": False, "error": f"'{text.strip()}': 이동은 L(왼쪽) 또는 R(오른쪽)이어야 해요."}
-    return {"ok": True, "move": [state, write, move]}
+    return {"ok": True, "move": [state, BLANK if write == BLANK_ALIAS else write, move]}
+
+
+def parse_npda_row(state, read, top, next_state, push) -> dict:
+    """NPDA 전이 목록의 한 줄 (상태, 읽을 기호, 스택 맨 위, 다음 상태, 넣을 문자열)을 읽는다.
+
+    {"ok": True, "rule": [상태, 읽을 기호, 맨 위, 다음 상태, 넣을 문자열] 또는 None(빈 줄)} / {"ok": False, "error": str}
+    넣을 문자열은 비우거나 λ를 적으면 빈 문자열(꺼내기만 함)이다. 넣을 문자열 안의 빈칸은 무시한다.
+    """
+
+    def text(value) -> str:
+        return value.strip() if isinstance(value, str) else ""
+
+    cells = [text(state), text(read), text(top), text(next_state)]
+    pushed = "".join(text(push).split())
+    if not any(cells) and not pushed:
+        return {"ok": True, "rule": None}
+    if not all(cells):
+        return {"ok": False, "error": "상태, 읽을 기호, 스택 맨 위, 다음 상태를 모두 골라주세요 (넣을 문자열은 비우면 λ)."}
+    if pushed == LAMBDA:
+        pushed = ""
+    elif LAMBDA in pushed:
+        return {"ok": False, "error": f"넣을 문자열 '{pushed}': {LAMBDA}는 혼자 적을 때만 '빈 문자열'이라는 뜻이에요."}
+    return {"ok": True, "rule": [*cells, pushed]}
 
 
 def to_dfa(machine: dict) -> dict | None:
@@ -467,8 +516,8 @@ def diagram(machine: dict, counterexample: str | None = None, theme: str | None 
     """
     theme = theme if theme in ("light", "dark") else None
     automaton = automaton_from_dict(machine)
-    if counterexample is None or not automaton.is_valid() or isinstance(automaton, TM):
-        return to_dot(automaton, theme=theme)  # 튜링 기계는 반례 경로를 강조하지 않는다 (실행 과정은 순간 표현으로 보여준다)
+    if counterexample is None or not automaton.is_valid() or isinstance(automaton, (TM, NPDA)):
+        return to_dot(automaton, theme=theme)  # NPDA와 튜링 기계는 반례 경로를 강조하지 않는다 (실행 과정은 순간 표현으로 보여준다)
     result = automaton.run(counterexample)
     if isinstance(automaton, NFA):
         return to_dot(automaton, highlight_states=result.steps[-1], theme=theme)
@@ -706,19 +755,20 @@ def pumping_computer_receive(stage_id: str, m: int, point: int = 0, seed: int | 
     return {"ok": True, "word": choice.word, "mode": choice.mode, "error": None}
 
 
-def pumping_computer_smash(stage_id: str, word: str, m: int, start: int, end: int) -> dict:
+def pumping_computer_smash(stage_id: str, word: str, m: int, start: int, end: int, seed: int | None = None) -> dict:
     """막는 쪽 게임에서 플레이어의 수비(분할)에 대한 컴퓨터의 스매시.
 
     {"ok": False, "error": "이유 (분할 규칙 위반 등)", "i": None, "pumped": None, "in_language": None}
     {"ok": True, "error": None, "i": int | None, "pumped": str | None, "in_language": bool}
     i가 None이면 컴퓨터가 SMASH_VALUES의 어떤 i로도 L 밖으로 보내지 못한 것이다 (막는 쪽 득점).
     이때 pumped는 None, in_language는 True다.
+    seed를 주면 통하는 i 중 무작위로 고르고, 없으면 가장 작은 i다 (득점은 어느 쪽이든 같다).
     """
     stage = _find_pumping_stage(stage_id, "pumping")
     error = _serve_error(m, stage) or _word_error(stage, word, m) or _split_check(word, m, start, end)
     if error:
         return {"ok": False, "error": error, "i": None, "pumped": None, "in_language": None}
-    i = computer_smash(stage.language, word, start, end)
+    i = computer_smash(stage.language, word, start, end, random.Random(seed) if seed is not None else None)
     if i is None:
         return {"ok": True, "error": None, "i": None, "pumped": None, "in_language": True}
     return {"ok": True, "error": None, "i": i, "pumped": pump(word, start, end, i), "in_language": False}
@@ -949,17 +999,18 @@ def cfl_computer_receive(stage_id: str, m: int, point: int = 0, seed: int | None
     return {"ok": True, "word": choice.word, "mode": choice.mode, "error": None}
 
 
-def cfl_computer_smash(stage_id: str, word: str, m: int, cuts) -> dict:
+def cfl_computer_smash(stage_id: str, word: str, m: int, cuts, seed: int | None = None) -> dict:
     """막는 쪽 게임에서 플레이어의 수비(분할)에 대한 컴퓨터의 스매시. 실수(헛스윙)는 하지 않는다.
 
     {"ok": True, "error": None, "i": int | None, "pumped": str | None, "in_language": bool}
     i가 None이면 어떤 i로도 L 밖으로 보내지 못한 것이다 (막는 쪽 득점).
+    seed를 주면 통하는 i 중 무작위로 고르고, 없으면 가장 작은 i다.
     """
     stage = _find_pumping_stage(stage_id, "cfl_pumping")
     error = _serve_error(m, stage) or _word_error(stage, word, m) or cfl_split_error(word, m, cuts)
     if error:
         return {"ok": False, "error": error, "i": None, "pumped": None, "in_language": None}
-    i = cfl_computer_smash_engine(stage.language, word, tuple(cuts))
+    i = cfl_computer_smash_engine(stage.language, word, tuple(cuts), random.Random(seed) if seed is not None else None)
     if i is None:
         return {"ok": True, "error": None, "i": None, "pumped": None, "in_language": True}
     return {"ok": True, "error": None, "i": i, "pumped": cfl_pump(word, tuple(cuts), i), "in_language": False}

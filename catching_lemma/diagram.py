@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .engine import DFA, LAMBDA, NFA, TM
+from .engine import DFA, LAMBDA, NFA, NPDA, TM
 
 HIGHLIGHT = "#D85A30"
 # 글자·테두리·화살표 색. 배경은 투명하므로 화면 테마에 맞춘다.
@@ -19,11 +19,18 @@ def _quote(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _edges(automaton: DFA | NFA | TM):
+def _edges(automaton: DFA | NFA | NPDA | TM):
     """(출발, 라벨, 도착) 목록. DFA는 도착이 하나, NFA는 목록이다.
 
     튜링 기계는 교재처럼 '읽은 기호 ; 쓸 기호, 이동'을 라벨로 쓴다 (예: a ; x, R).
+    NPDA는 교재처럼 '읽을 기호, 스택 맨 위, 넣을 문자열'을 라벨로 쓴다 (예: a, 0, 10). 넣을 문자열이 비면 λ로 적는다.
     """
+    if isinstance(automaton, NPDA):
+        for rule in automaton.rules:
+            if len(rule) == 5:
+                src, read, top, dst, push = rule
+                yield src, f"{read}, {top}, {push or LAMBDA}", dst
+        return
     if isinstance(automaton, TM):
         for src, row in automaton.transitions.items():
             for sym, move in row.items():
@@ -37,7 +44,7 @@ def _edges(automaton: DFA | NFA | TM):
 
 
 def to_dot(
-    automaton: DFA | NFA | TM,
+    automaton: DFA | NFA | NPDA | TM,
     highlight_path: list | None = None,
     highlight_states: set | frozenset | None = None,
     theme: str | None = None,
@@ -77,8 +84,8 @@ def to_dot(
             merged.setdefault((src, dst), []).append(sym)
 
     for (src, dst), syms in merged.items():
-        # λ는 맨 뒤에 표시. 튜링 기계의 라벨은 길어서 한 줄에 하나씩 쓴다
-        separator = "\n" if isinstance(automaton, TM) else ","
+        # λ는 맨 뒤에 표시. NPDA와 튜링 기계의 라벨은 길어서 한 줄에 하나씩 쓴다
+        separator = "\n" if isinstance(automaton, (TM, NPDA)) else ","
         label = separator.join(sorted(syms, key=lambda s: (s == LAMBDA, s)))
         style = f', color="{HIGHLIGHT}", penwidth=2' if (src, dst) in highlighted_edges else ""
         # 줄바꿈은 DOT의 줄바꿈 표기(역슬래시 n)로 바꾼다. 사용자 기호의 역슬래시는 _quote가 먼저 이스케이프했다
