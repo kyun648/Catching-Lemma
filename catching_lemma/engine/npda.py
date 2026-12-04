@@ -244,10 +244,13 @@ def find_npda_counterexample(candidate: NPDA, reference: NPDA) -> tuple[str, boo
 
     두 npda가 같은 언어를 받아들이는지는 판정할 수 없는 문제라서 check_words의 문자열만 확인하는 유한 확인이다.
     확인하는 문자열은 두 기계의 알파벳을 합쳐서 만든다 (후보에만 있는 글자를 받아들이는 기계도 잡아낸다).
+    정답 기계의 알파벳 밖의 글자가 섞인 문자열은 스테이지 언어에 들지 않으므로, 정답 기계를 돌리지 않고 거부로 본다
+    (튜링 기계 채점과 같은 규칙).
     후보의 판정이 None이면 그 문자열에서 순간 표현 수 상한(NPDA_CHECK_CONFIGS)에 걸렸다는 뜻이다.
     """
+    reference_letters = set(reference.alphabet)
     for word in check_words(reference.alphabet, candidate.alphabet):
-        expected = reference.accepts(word, NPDA_CHECK_CONFIGS)
+        expected = reference.accepts(word, NPDA_CHECK_CONFIGS) if reference_letters.issuperset(word) else False
         got = candidate.accepts(word, NPDA_CHECK_CONFIGS)
         if got != expected:
             return word, bool(expected), got

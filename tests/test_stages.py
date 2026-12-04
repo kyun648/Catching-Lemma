@@ -232,3 +232,17 @@ def test_finite_check_words_keep_stage_coverage_and_stay_small():
     assert mixed == sorted(mixed, key=lambda w: (len(w), w))  # 짧은 순, 같은 길이는 사전순
     many = list(npda_engine.check_words(["a", "b"], [chr(c) for c in range(ord("c"), ord("c") + 40)]))
     assert len(many) < 2 * npda_engine.NPDA_CHECK_WORDS
+
+
+def test_finite_check_rejects_words_with_letters_outside_the_reference_alphabet():
+    """정답 기계의 작업용 표식(테이프 기호 y)이 후보의 입력 기호여도, y가 섞인 문자열의 기대 판정은 거부다.
+    tm-02의 정답 기계는 문자열 "y"를 받아들이지만 "y"는 스테이지 언어에 들지 않는다."""
+    stage = next(s for s in TM_STAGES if s.id == "tm-02")
+    assert "y" in stage.reference.tape_alphabet and "y" not in stage.alphabet
+    assert stage.reference.accepts("y", TM_CHECK_STEPS)
+    data = stage.reference.to_dict()
+    data["alphabet"] = data["alphabet"] + ["y"]
+    with_y = TM.from_dict(data)
+    assert with_y.is_valid() and with_y.accepts("y", TM_CHECK_STEPS)  # 정답 기계와 같은 전이라서 "y"를 받아들인다
+    result = grade(stage, with_y)
+    assert not result.correct and result.counterexample == "y" and result.expected is False
