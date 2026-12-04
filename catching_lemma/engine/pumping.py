@@ -24,6 +24,7 @@ from .pumping_common import (
     max_receive_length,
     parse_template,
     pick_receive,
+    pick_smash,
     winning_receives,
 )
 
@@ -135,12 +136,13 @@ def best_receives(
     return [w for w in words if is_winning_receive(language, w, m)], len(words)
 
 
-def computer_smash(language: BlockLanguage, word: str, start: int, end: int) -> int | None:
-    """컴퓨터(깨는 쪽)의 스매시: xyⁱz ∉ L이 되는 가장 작은 i. 그런 i가 SMASH_VALUES에 없으면 None."""
-    for i in SMASH_VALUES:
-        if not language.contains(pump(word, start, end, i)):
-            return i
-    return None
+def computer_smash(language: BlockLanguage, word: str, start: int, end: int,
+                   rng: random.Random | None = None) -> int | None:
+    """컴퓨터(깨는 쪽)의 스매시: xyⁱz ∉ L이 되는 i. 그런 i가 SMASH_VALUES에 없으면 None.
+
+    rng를 주면 통하는 i 중 무작위, 없으면 가장 작은 i (pumping_common.pick_smash).
+    """
+    return pick_smash([i for i in SMASH_VALUES if not language.contains(pump(word, start, end, i))], rng)
 
 
 # ---------- 증명문 ----------

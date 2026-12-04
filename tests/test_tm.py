@@ -88,6 +88,13 @@ def test_validate_reports_bad_symbols_and_names():
         assert expected in messages
 
 
+def test_underscore_is_reserved_for_the_blank():
+    """_는 편집기에서 빈칸 □로 바뀌는 기호라서 테이프 기호로 쓸 수 없다."""
+    tm = TM.from_dict({"type": "tm", "states": ["q0"], "alphabet": ["a"], "tape_alphabet": ["_"], "start": "q0",
+                       "accept": [], "transitions": {}})
+    assert any("'_'는 빈칸" in i.message for i in tm.validate())
+
+
 def test_validate_warns_about_moves_out_of_final_states():
     tm = machine({"q0": {"a": ["acc", "a", "R"]}, "acc": {"a": ["q0", "a", "R"]}})
     warnings = [i.message for i in tm.validate() if i.level == "warning"]

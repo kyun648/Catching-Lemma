@@ -1,6 +1,7 @@
 import pytest
 
-from catching_lemma.engine import BLANK, DFA, NFA, TM
+from catching_lemma.engine import BLANK, DFA, LAMBDA, NFA, NPDA, TM
+from catching_lemma.engine import npda as npda_engine
 from catching_lemma.engine.tm import TM_CHECK_STEPS, check_words
 from catching_lemma.stages import grade, load_stages
 
@@ -8,6 +9,7 @@ STAGES = load_stages()
 DFA_STAGES = [s for s in STAGES if s.chapter == "dfa"]
 NFA_STAGES = [s for s in STAGES if s.chapter == "nfa"]
 TM_STAGES = [s for s in STAGES if s.chapter == "tm"]
+NPDA_STAGES = [s for s in STAGES if s.chapter == "npda"]
 
 
 def test_stages_exist():
@@ -135,3 +137,61 @@ def test_wrong_tm_answer_gives_counterexample():
     result = grade(stage, wrong)
     # 가장 짧은 반례는 b: a가 0개여도 받아들인다 (n ≥ 1이어야 함)
     assert not result.correct and result.counterexample == "b" and result.expected is False
+
+
+# ---------- NPDA 스테이지 ----------
+
+# 정답 기계와 따로 적은 언어의 정의. 정답 기계가 확인하는 모든 문자열에서 이 정의와 맞아야 한다
+NPDA_LANGUAGES = {
+    "npda-01": lambda w: w == "a" * (len(w) // 2) + "b" * (len(w) // 2),  # aⁿbⁿ (n ≥ 0)
+    "npda-02": lambda w: w.count("a") == w.count("b"),
+    "npda-03": lambda w: len(w) > 0 and len(w) % 2 == 0 and w == w[::-1],  # wwᴿ (w ≠ λ)
+}
+
+
+def test_npda_stages_exist():
+    assert [s.id for s in NPDA_STAGES] == list(NPDA_LANGUAGES)
+
+
+@pytest.mark.parametrize("stage", NPDA_STAGES, ids=lambda s: s.id)
+def test_npda_reference_matches_language_definition(stage):
+    assert isinstance(stage.reference, NPDA)
+    for word in npda_engine.check_words(stage.alphabet):
+        assert stage.reference.accepts(word, npda_engine.NPDA_CHECK_CONFIGS) is NPDA_LANGUAGES[stage.id](word), word
+
+
+def test_wrong_npda_answer_gives_counterexample():
+    """aⁿbⁿ에 b를 읽은 뒤에도 a를 읽을 수 있는 틀린 기계: 가장 짧은 반례는 abab."""
+    stage = next(s for s in NPDA_STAGES if s.id == "npda-01")
+    wrong = NPDA.from_dict({"type": "npda", "states": ["q0", "q2"], "alphabet": ["a", "b"], "stack_alphabet": ["1"],
+                            "start": "q0", "accept": ["q2"],
+                            "transitions": [["q0", "a", "z", "q0", "1z"], ["q0", "a", "1", "q0", "11"],
+                                            ["q0", "b", "1", "q0", ""], ["q0", LAMBDA, "z", "q2", "z"]]})
+    result = grade(stage, wrong)
+    assert not result.correct and result.counterexample == "abab" and result.expected is False
+    assert result.checked_length == 9 and not result.search_limit
+
+
+def test_npda_answer_with_exploding_lambda_loop_hits_search_limit():
+    """정답에 λ로 a, b를 비결정적으로 쌓는 갈래를 붙이면 순간 표현이 너무 많아져서 채점 상한에 걸린다."""
+    stage = next(s for s in NPDA_STAGES if s.id == "npda-01")
+    data = stage.reference.to_dict()
+    data["states"].append("q9")
+    data["stack_alphabet"] += ["a", "b"]
+    data["transitions"] += [["q0", LAMBDA, "z", "q9", "az"]] + [
+        ["q9", LAMBDA, top, "q9", sym + top] for top in ("a", "b") for sym in ("a", "b")]
+    result = grade(stage, NPDA.from_dict(data))
+    assert not result.correct and result.search_limit
+
+
+def test_npda_counterexample_reports_stack_height_cut():
+    """빈 문자열을 받아들이려면 스택을 13칸 쌓아야 하는 기계: 상한(0 × 3 + 12)에 걸려 거부되고, 채점이 그 사실을 알려준다."""
+    stage = next(s for s in NPDA_STAGES if s.id == "npda-01")
+    tall = NPDA.from_dict({"type": "npda", "states": ["q0", "qf"], "alphabet": ["a", "b"], "stack_alphabet": ["x"],
+                           "start": "q0", "accept": ["qf"],
+                           "transitions": [["q0", LAMBDA, "z", "qf", "x" * 13 + "z"]]})
+    result = grade(stage, tall)
+    assert result.counterexample == "" and result.expected is True and result.stack_cut
+    # 상한과 상관없이 틀린 기계는 stack_cut이 아니다
+    assert not grade(stage, NPDA.from_dict({"type": "npda", "states": ["q0"], "alphabet": ["a", "b"], "start": "q0",
+                                            "accept": [], "transitions": []})).stack_cut

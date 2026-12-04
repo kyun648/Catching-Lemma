@@ -15,11 +15,12 @@ from catching_lemma.api import LAMBDA
 
 SMASH_TEXT = ", ".join(map(str, api.SMASH_VALUES))  # 컴퓨터가 시험하는 i. 안내 문장은 모두 이 값으로 만든다
 
-CHAPTERS = {
+CHAPTERS = {  # 교재(Linz)의 순서: 유한 오토마타 → 푸시다운 오토마타 → 튜링 기계, 그다음 펌핑 게임
     "1. DFA": "dfa",
     "2. NFA": "nfa",
-    "3. Pumping Rally": "pumping_game",
+    "3. NPDA": "npda",
     "4. 튜링 기계": "tm",
+    "5. Pumping Rally": "pumping_game",
 }
 
 
@@ -100,7 +101,7 @@ def state_inputs(key: str) -> tuple[list[str], str, list[str]]:
         if states else ""
     )
     accept = c2.multiselect("종료 상태", states, default=[q for q in loaded.get("accept", []) if q in states],
-                            key=f"{key}-accept-{','.join(states)}-{n}")
+                            key=f"{key}-accept-{','.join(states)}-{n}", placeholder="종료 상태를 고르세요")
     return states, start or "", accept
 
 
@@ -253,16 +254,97 @@ def show_result(result: dict, machine: dict) -> None:
 
 
 PRACTICE_MODES = ["스테이지", "자유 연습"]
+STAGE_PLACEHOLDER = "스테이지를 고르세요"
+PICK_STAGE_MESSAGE = "왼쪽 사이드바에서 스테이지를 고르면 문제가 나와요."
+
+DFA_RULES = """
+교재(Linz)의 결정적 유한 오토마타(DFA)예요.
+
+$M = (Q, \\Sigma, \\delta, q_0, F)$, $\\delta: Q \\times \\Sigma \\to Q$
+
+- 상태 이름을 쉼표로 적고, 시작 상태 하나와 종료 상태(여러 개 가능)를 골라요.
+- 전이표의 칸마다 '그 상태에서 그 기호를 읽으면 갈 상태'를 **하나** 골라요.
+- 교재의 DFA는 모든 칸이 채워져 있어야 해요. 여기서는 비워 둔 칸을 '보이지 않는 함정 상태로 가서 거부'로 처리해서,
+  덜 만든 설계도 채점할 수 있어요.
+- 입력을 끝까지 읽었을 때 종료 상태에 있으면 받아들여요.
+
+**채점**
+- 만든 기계와 정답 기계가 받아들이는 언어가 **정확히 같은지** 확인해요. DFA끼리는 같은 언어인지 판정할 수 있어서, 모든 문자열을 확인한 것과 같아요.
+- 다르면 **가장 짧은 반례**와 그 반례를 실행한 경로를 보여줘요.
+- 맞으면 같은 언어의 최소 DFA와 상태 수를 비교해줘요. 비워 둔 칸이 있으면 함정 상태도 한 개로 세요.
+
+**연습 방식** (사이드바)
+- 스테이지: 주어진 언어의 DFA를 만들어요.
+- 자유 연습: 알파벳과 기계를 직접 정해서 문자열을 실행해봐요.
+- 만든 기계는 JSON 파일로 저장하고 다시 불러올 수 있어요.
+"""
+
+NFA_RULES = f"""
+교재(Linz)의 비결정적 유한 오토마타(NFA)예요.
+
+$M = (Q, \\Sigma, \\delta, q_0, F)$, $\\delta: Q \\times (\\Sigma \\cup \\{{\\lambda\\}}) \\to 2^Q$
+
+- 전이표의 칸마다 갈 수 있는 상태를 쉼표로 **모두** 적어요 (예: `q0, q1`). 비워 두면 그 경로는 사라져요.
+- **{LAMBDA}** 칸은 글자를 읽지 않고 넘어가는 전이예요.
+- 갈 수 있는 경로가 여러 개면 모두 동시에 따라가요. 입력을 끝까지 읽었을 때 **종료 상태에 있는 경로가 하나라도 있으면** 받아들여요.
+
+**채점**
+- NFA를 부분집합 구성으로 DFA로 바꾼 뒤, 정답 기계와 언어가 **정확히 같은지** 확인해요.
+- 다르면 **가장 짧은 반례**를 보여주고, 다이어그램에 반례를 끝까지 읽은 뒤 남아 있는 상태를 칠해줘요.
+- 다이어그램 아래 'DFA로 바꾸면'에서 부분집합 구성 결과를 볼 수 있어요.
+
+**연습 방식** (사이드바)
+- 스테이지: 주어진 언어의 NFA를 만들어요.
+- 자유 연습: 알파벳과 기계를 직접 정해서 문자열을 실행해봐요.
+- 만든 기계는 JSON 파일로 저장하고 다시 불러올 수 있어요.
+"""
+
+CHAPTER_INFO = {
+    "dfa": ("DFA", "결정적 유한 오토마타를 전이표로 만들고 채점받아요", DFA_RULES),
+    "nfa": ("NFA", "비결정적 유한 오토마타를 전이표로 만들고 채점받아요", NFA_RULES),
+}
+
+
+def pick_stage(stages: list[dict], key: str) -> dict | None:
+    """사이드바의 스테이지 선택. 처음에는 아무것도 고르지 않은 상태라서, 고르기 전에는 장의 규칙만 보인다.
+
+    선택 상자 값은 다른 장에 다녀오면 Streamlit이 지우므로, 고른 스테이지 id를 '{key}-saved'에 따로 기억했다가 되살린다.
+    선택지는 스테이지 id이고, 화면에는 'id · 제목'으로 보인다.
+    """
+    by_id = {s["id"]: s for s in stages}
+    saved = st.session_state.get(f"{key}-saved")
+    if key not in st.session_state and saved in by_id:
+        st.session_state[key] = saved
+    choice = st.sidebar.selectbox(
+        "스테이지", list(by_id), index=None, placeholder=STAGE_PLACEHOLDER, key=key,
+        format_func=lambda sid: f"{sid} · {by_id[sid]['title']}", filter_mode=None,
+    )
+    st.session_state[f"{key}-saved"] = choice
+    return by_id.get(choice)
+
+
+def chapter_intro(title: str, caption: str, rules_label: str, rules: str, expanded: bool) -> None:
+    """장의 제목과 규칙. 스테이지를 고르기 전에는 규칙을 펼쳐 두고, 고른 뒤에는 접어 둔다."""
+    st.header(title)
+    st.caption(caption)
+    with st.expander(rules_label, expanded=expanded):
+        st.markdown(rules)
 
 
 def stage_chapter(chapter: str) -> None:
-    if st.sidebar.radio("연습 방식", PRACTICE_MODES, key=f"{chapter}-mode") == "자유 연습":
+    """DFA·NFA 장. 사이드바에서 연습 방식 → 스테이지를 고르고, 본문 위쪽에 장의 규칙을 둔다."""
+    practice = st.sidebar.radio("연습 방식", PRACTICE_MODES, key=f"{chapter}-mode") == "자유 연습"
+    stage = None if practice else pick_stage(api.list_stages(chapter), f"{chapter}-stage")
+    name, caption, rules = CHAPTER_INFO[chapter]
+    chapter_intro(name, caption, f"{name} 규칙 (처음이라면 먼저 읽어보세요)", rules,
+                  expanded=not practice and stage is None)
+    if practice:
         practice_chapter(chapter)
         return
-    stages = api.list_stages(chapter)
-    stage = st.sidebar.selectbox(
-        "스테이지", stages, format_func=lambda s: f"{s['id']} · {s['title']}", filter_mode=None
-    )
+    if stage is None:
+        st.info(PICK_STAGE_MESSAGE)
+        return
+    st.divider()
     key = stage["id"]
     result_key = f"{key}-result"
 
@@ -318,19 +400,24 @@ def stage_chapter(chapter: str) -> None:
 # ---------- 튜링 기계 ----------
 
 TM_RULES = f"""
-교재(Linz)의 표준 튜링 기계예요: $M = (Q, \\Sigma, \\Gamma, \\delta, q_0, {api.BLANK}, F)$,
-$\\delta: Q \\times \\Gamma \\to Q \\times \\Gamma \\times \\{{L, R\\}}$.
+교재(Linz)의 표준 튜링 기계예요.
+
+$M = (Q, \\Sigma, \\Gamma, \\delta, q_0, {api.BLANK}, F)$, $\\delta: Q \\times \\Gamma \\to Q \\times \\Gamma \\times \\{{L, R\\}}$
 
 - 테이프는 양쪽으로 끝이 없고, 쓰지 않은 칸은 모두 빈칸 {api.BLANK}이에요.
 - 입력을 테이프에 쓰고, **시작 상태에서 입력의 맨 왼쪽 글자 위**에 헤드를 두고 시작해요.
-- 전이표의 칸에는 `다음 상태, 쓸 기호, L 또는 R`을 적어요 (예: `q1, x, R`). 빈칸을 쓰려면 {api.BLANK}을 적어요.
+- 전이표의 칸에는 `다음 상태, 쓸 기호, L 또는 R`을 적어요 (예: `q1, x, R`).
+- **빈칸 {api.BLANK}은 키보드의 `{api.BLANK_ALIAS}`(밑줄)로 적으면 돼요.** 예: `q2, {api.BLANK_ALIAS}, L`은 `q2, {api.BLANK}, L`로 읽어요.
+  그래서 `{api.BLANK_ALIAS}`는 테이프 기호로 쓸 수 없어요.
 - 비워 둔 칸은 전이가 없다는 뜻이고, 그 상황이 되면 기계가 멈춰요.
 - **종료 상태에 들어가면 받아들이고 멈춰요.** 종료 상태가 아닌 곳에서 멈추면 거부예요.
 - 교재의 정의처럼 빈 문자열은 따지지 않아요.
 
-**채점 기준**: 확인하는 문자열마다 **{api.TM_CHECK_STEPS:,}번 이동 안에 멈춰야** 해요. 거부도 멈춰서 해야 해요.
-교재의 정의로는 멈추지 않는 문자열도 받아들이지 않은 것이지만, 채점은 끝까지 기다릴 수 없어서
-{api.TM_CHECK_STEPS:,}번 안에 멈추지 않으면 오답으로 봐요.
+**채점 기준**
+- 확인하는 문자열마다 **{api.TM_CHECK_STEPS:,}번 이동 안에 멈춰야** 해요. 거부도 멈춰서 해야 해요.
+- 교재의 정의로는 멈추지 않는 문자열도 받아들이지 않은 것이지만, 채점은 끝까지 기다릴 수 없어서
+  {api.TM_CHECK_STEPS:,}번 안에 멈추지 않으면 오답으로 봐요.
+- 두 튜링 기계가 같은 언어를 받아들이는지는 일반적으로 판정할 수 없어서, 짧은 문자열을 모두 정답 기계와 비교해요.
 """
 
 
@@ -341,8 +428,10 @@ def build_tm(stage: dict, key: str) -> tuple[dict, list[str]]:
     extra = parse_names(st.text_input(
         f"추가 테이프 기호 (입력 기호 {', '.join(alphabet)}와 빈칸 {api.BLANK} 말고 더 쓸 기호, 쉼표로 구분)",
         key=f"{key}-tape", placeholder="예: x, y"))
-    tape = alphabet + [s for s in extra if s not in alphabet and s != api.BLANK] + [api.BLANK]
-    st.caption("전이표: 칸마다 `다음 상태, 쓸 기호, L 또는 R`을 적어요 (예: `q1, x, R`). 비워두면 그 상황에서 멈춰요.")
+    # 빈칸은 언제나 들어 있으므로, 추가 기호에 □나 _(빈칸을 키보드로 적는 기호)를 적어도 따로 넣지 않는다
+    tape = alphabet + [s for s in extra if s not in alphabet and s not in (api.BLANK, api.BLANK_ALIAS)] + [api.BLANK]
+    st.caption(f"전이표: 칸마다 `다음 상태, 쓸 기호, L 또는 R`을 적어요 (예: `q1, x, R`). 빈칸 {api.BLANK}은 "
+               f"`{api.BLANK_ALIAS}`로 적어도 돼요 (예: `q2, {api.BLANK_ALIAS}, L`). 비워두면 그 상황에서 멈춰요.")
     table = pd.DataFrame("", index=states, columns=tape)
     edited = st.data_editor(
         table,
@@ -387,17 +476,19 @@ def show_tm_run(machine: dict, word: str, alphabet: list[str]) -> None:
 
 
 def tm_chapter() -> None:
-    stages = api.list_stages("tm")
-    stage = st.sidebar.selectbox(
-        "스테이지", stages, format_func=lambda s: f"{s['id']} · {s['title']}", filter_mode=None
-    )
+    """튜링 기계 장. 사이드바에서 스테이지를 고르고, 본문 위쪽에 튜링 기계 규칙을 둔다."""
+    stage = pick_stage(api.list_stages("tm"), "tm-stage")
+    chapter_intro("튜링 기계", "표준 튜링 기계를 전이표로 만들고 채점받아요",
+                  "튜링 기계 규칙 (처음이라면 먼저 읽어보세요)", TM_RULES, expanded=stage is None)
+    if stage is None:
+        st.info(PICK_STAGE_MESSAGE)
+        return
+    st.divider()
     key = stage["id"]
     result_key = f"{key}-result"
 
     st.subheader(stage["title"])
     st.write(stage["description"])
-    with st.expander("튜링 기계 규칙"):
-        st.markdown(TM_RULES)
     if stage["hint"]:
         with st.expander("힌트"):
             st.write(stage["hint"])
@@ -447,6 +538,179 @@ def tm_chapter() -> None:
         if machine["states"]:
             st.graphviz_chart(api.diagram(machine, theme=theme_type()))
             st.caption("겹원은 종료 상태예요. 화살표의 `a ; x, R`은 'a를 읽으면 x를 쓰고 오른쪽으로'라는 뜻이에요.")
+
+
+# ---------- NPDA ----------
+
+NPDA_RULES = f"""
+교재(Linz)의 비결정적 푸시다운 오토마타(npda)예요.
+
+$M = (Q, \\Sigma, \\Gamma, \\delta, q_0, z, F)$, $\\delta: Q \\times (\\Sigma \\cup \\{{\\lambda\\}}) \\times \\Gamma \\to$ $Q \\times \\Gamma^*$의 유한 부분집합
+
+- 스택은 시작 기호 **{api.STACK_START}** 하나만 든 채로 시작해요.
+- 전이 한 줄은 `상태, 읽을 기호, 스택 맨 위 → 다음 상태, 넣을 문자열`이에요. 맨 위 기호를 **꺼내고** 그 자리에 넣을 문자열을 넣어요.
+  넣을 문자열의 **맨 왼쪽 글자가 새 맨 위**가 돼요. 예: 맨 위가 {api.STACK_START}일 때 `1{api.STACK_START}`를 넣으면 {api.STACK_START} 위에 1이 쌓여요.
+- 넣을 문자열을 비우거나 {LAMBDA}를 적으면 꺼내기만 해요. 맨 위를 그대로 두려면 꺼낸 기호를 다시 넣어요 (예: 맨 위 {api.STACK_START} → `{api.STACK_START}`).
+- 읽을 기호를 {LAMBDA}로 고르면 입력을 읽지 않고 움직여요. 스택이 비면 더 움직일 수 없어요.
+- 같은 상황에서 갈 수 있는 전이가 여러 개여도 돼요(비결정적). **입력을 끝까지 읽은 뒤 종료 상태에 있는 갈래가 하나라도 있으면** 받아들여요.
+  이때 스택에 무엇이 남았는지는 상관없어요. 빈 문자열도 받아들일 수 있어요.
+
+**채점 기준**
+- 빈 문자열부터 짧은 문자열을 모두 정답 기계와 비교해요. 두 NPDA가 같은 언어를 받아들이는지는 일반적으로 판정할 수 없기 때문이에요.
+- 끝없이 이어지는 갈래가 있을 수 있어서, 스택이 (입력 길이 × {api.STACK_PER_SYMBOL} + {api.MAX_STACK_EXTRA})보다 높아지는 갈래는 살펴보지 않아요.
+- 채점에서는 문자열마다 순간 표현을 {api.NPDA_CHECK_CONFIGS:,}개까지만 살펴보고, 넘으면 오답으로 봐요.
+"""
+
+NPDA_COLUMNS = ["상태", "읽을 기호", "스택 맨 위", "다음 상태", "넣을 문자열"]
+NPDA_BLANK_ROWS = 6  # 처음에 보여주는 빈 줄 수. 줄은 표 아래에서 더 늘릴 수 있다
+
+
+def build_npda(stage: dict, key: str) -> tuple[dict, list[str]]:
+    """NPDA 편집기. (기계, 전이 목록을 읽다가 생긴 오류 목록)을 돌려준다.
+
+    전이 목록 표는 상태·스택 기호가 바뀌면 선택지가 달라져서 Streamlit이 새로 만든다 (입력한 줄이 사라진다).
+    그래서 입력한 줄을 '{key}-rows'에 기억해 두고, 표를 새로 만들 때 그 줄로 채운다.
+    표가 그대로인 동안에는 처음 채운 값('{key}-seed')을 바꾸지 않는다. 바꾸면 Streamlit이 편집 중인 표를 다시 만든다.
+    """
+    if f"{key}-states" not in st.session_state:
+        # 다른 스테이지·장에 다녀와서 입력칸이 기본값으로 돌아갔으면 기억해 둔 줄도 지운다 (state_inputs의 불러온 기계와 같은 이유)
+        for suffix in ("rows", "seed", "editor"):
+            st.session_state.pop(f"{key}-{suffix}", None)
+    states, start, accept = state_inputs(key)
+    alphabet = list(stage["alphabet"])
+    extra = parse_names(st.text_input(
+        f"추가 스택 기호 (시작 기호 {api.STACK_START} 말고 더 쓸 기호, 한 글자씩 쉼표로 구분)",
+        key=f"{key}-stack", placeholder="예: 0, 1"))
+    stack = [api.STACK_START] + [s for s in extra if s != api.STACK_START]
+    st.caption(f"전이 목록: 한 줄이 전이 하나예요. 넣을 문자열은 맨 왼쪽이 새 맨 위이고, 비워두면 {LAMBDA}(꺼내기만)예요. "
+               "줄은 표 아래의 + 로 늘릴 수 있어요.")
+    editor_key = f"{key}-rules-{','.join(states)}-{','.join(stack)}"
+    if st.session_state.get(f"{key}-editor") != editor_key:
+        st.session_state[f"{key}-editor"] = editor_key
+        st.session_state[f"{key}-seed"] = st.session_state.get(f"{key}-rows") or [[""] * len(NPDA_COLUMNS)] * NPDA_BLANK_ROWS
+    table = pd.DataFrame(st.session_state[f"{key}-seed"], columns=NPDA_COLUMNS)
+    edited = st.data_editor(
+        table,
+        key=editor_key,
+        num_rows="dynamic",
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "상태": st.column_config.SelectboxColumn("상태", options=states, width=60),
+            "읽을 기호": st.column_config.SelectboxColumn("읽을 기호", options=alphabet + [LAMBDA], width=85),
+            "스택 맨 위": st.column_config.SelectboxColumn("스택 맨 위", options=stack, width=95),
+            "다음 상태": st.column_config.SelectboxColumn("다음 상태", options=states, width=85),
+            "넣을 문자열": st.column_config.TextColumn("넣을 문자열", width=100),
+        },
+    )
+    rows = [["" if pd.isna(v) else str(v) for v in row] for row in edited.itertuples(index=False)]
+    st.session_state[f"{key}-rows"] = rows
+    rules: list[list[str]] = []
+    errors: list[str] = []
+    for n, row in enumerate(rows, start=1):
+        parsed = api.parse_npda_row(*row)
+        if not parsed["ok"]:
+            errors.append(f"{n}번째 줄 — {parsed['error']}")
+        elif parsed["rule"]:
+            rules.append(parsed["rule"])
+    machine = {"type": "npda", "states": states, "alphabet": alphabet, "stack_alphabet": stack, "start": start,
+               "accept": accept, "transitions": rules}
+    return machine, errors
+
+
+def npda_configuration(conf: list[str]) -> str:
+    """교재의 순간 표현 (상태, 남은 입력, 스택)."""
+    return f"({conf[0]}, {conf[1]}, {conf[2]})"
+
+
+def show_npda_run(machine: dict, word: str, alphabet: list[str]) -> None:
+    """문자열 하나를 판정해서 결과와 받아들이는 갈래의 순간 표현을 보여준다."""
+    unknown = sorted(set(word) - set(alphabet))
+    if unknown:
+        st.warning(f"입력 기호({', '.join(alphabet)})가 아닌 글자가 있어요: {', '.join(md_escape(c) for c in unknown)}")
+        return
+    run = api.run(machine, word)  # 입력칸의 max_chars가 길이를 MAX_NPDA_WORD_LENGTH 이하로 자른다
+    if run["outcome"] == "accept":
+        st.write(f"{show_word(word)}: **받아들임**")
+        st.code("\n⊢ ".join(npda_configuration(c) for c in run["trace"]), language=None)
+        st.caption("받아들이는 갈래 하나의 순간 표현이에요 (상태, 남은 입력, 스택). 스택은 맨 왼쪽이 맨 위예요.")
+    elif run["outcome"] == "reject":
+        st.write(f"{show_word(word)}: **거부** — 입력을 끝까지 읽고 종료 상태에 닿는 갈래가 없어요 "
+                 f"(순간 표현 {run['explored']:,}개를 살펴봤어요).")
+    else:
+        st.write(f"{show_word(word)}: **판정하지 못함** — 순간 표현을 {api.MAX_NPDA_CONFIGS:,}개 살펴봐도 끝나지 않았어요.")
+    if run["cut"] and run["outcome"] != "accept":
+        st.caption(f"스택이 {len(word) * api.STACK_PER_SYMBOL + api.MAX_STACK_EXTRA}보다 높아지는 갈래는 살펴보지 않았어요. "
+                   f"{LAMBDA} 전이로 스택을 끝없이 쌓는 곳이 있는지 확인해보세요.")
+
+
+def npda_chapter() -> None:
+    """NPDA 장. 사이드바에서 스테이지를 고르고, 본문 위쪽에 NPDA 규칙을 둔다."""
+    stage = pick_stage(api.list_stages("npda"), "npda-stage")
+    chapter_intro("NPDA", "비결정적 푸시다운 오토마타를 전이 목록으로 만들고 채점받아요",
+                  "NPDA 규칙 (처음이라면 먼저 읽어보세요)", NPDA_RULES, expanded=stage is None)
+    if stage is None:
+        st.info(PICK_STAGE_MESSAGE)
+        return
+    st.divider()
+    key = stage["id"]
+    result_key = f"{key}-result"
+
+    st.subheader(stage["title"])
+    st.write(stage["description"])
+    if stage["hint"]:
+        with st.expander("힌트"):
+            st.write(stage["hint"])
+
+    left, right = st.columns([1, 1])
+    with left:
+        machine, row_errors = build_npda(stage, key)
+        for message in row_errors:
+            st.error(md_escape(message))
+        show_issues(machine)
+        can_grade = not row_errors and api.is_valid(machine)
+
+        if st.button("채점하기", type="primary", key=f"{key}-grade"):
+            if can_grade:
+                st.session_state[result_key] = (api.normalize(machine), api.grade(key, machine))
+            else:
+                st.session_state.pop(result_key, None)
+                st.error("위의 오류를 먼저 고쳐주세요.")
+        saved = st.session_state.get(result_key)
+        result = saved[1] if saved and saved[0] == api.normalize(machine) else None
+        if result is not None:
+            if result["correct"]:
+                st.success(f"정답이에요. 상태 {result['used_states']}개")
+            else:
+                cex = result["counterexample"]
+                if result["search_limit"]:
+                    got = f"순간 표현을 {api.NPDA_CHECK_CONFIGS:,}개 살펴봐도 판정이 끝나지 않아요"
+                else:
+                    got = "거부해요" if result["expected"] else "받아들여요"
+                st.error(f"반례: {show_word(cex)} — 이 문자열은 {'받아들여야' if result['expected'] else '거부해야'} 하는데, "
+                         f"만든 기계는 {got}.")
+                if result["stack_cut"]:
+                    st.caption(f"이 문자열에서 스택이 {len(cex) * api.STACK_PER_SYMBOL + api.MAX_STACK_EXTRA}"
+                               f"(입력 길이 × {api.STACK_PER_SYMBOL} + {api.MAX_STACK_EXTRA})보다 높아지는 갈래는 살펴보지 않았어요. "
+                               "스택을 그보다 높이 쌓아야만 받아들이는 설계라면 덜 쌓도록 바꿔보세요.")
+            st.caption(f"길이 0~{result['checked_length']}인 모든 문자열을 정답 기계와 비교했어요. 두 NPDA가 같은 언어를 받아들이는지는 "
+                       "일반적으로 판정할 수 없는 문제라서, 채점은 이 범위 안에서의 확인이에요.")
+
+        with st.expander("문자열 직접 실행해보기", expanded=result is not None and not result["correct"]):
+            default = result["counterexample"] if result is not None and not result["correct"] else ""
+            # 순간 표현마다 남은 입력을 담아서 긴 입력은 화면을 느리게 하므로 길이를 제한한다
+            word = st.text_input(f"입력 문자열 (비워두면 빈 문자열, {api.MAX_NPDA_WORD_LENGTH}글자까지)", value=default,
+                                 key=f"{key}-try-{default}", max_chars=api.MAX_NPDA_WORD_LENGTH)
+            if can_grade:
+                show_npda_run(machine, word, stage["alphabet"])
+            else:
+                st.caption("위의 오류를 고치면 실행할 수 있어요.")
+
+    with right:
+        if machine["states"]:
+            st.graphviz_chart(api.diagram(machine, theme=theme_type()))
+            st.caption(f"겹원은 종료 상태예요. 화살표의 `a, 0, 10`은 'a를 읽고 맨 위 0을 꺼낸 뒤 10을 넣는다'는 뜻이에요 "
+                       f"(새 맨 위는 1). {LAMBDA}는 빈 문자열이에요.")
 
 
 def show_subset_construction(machine: dict) -> None:
@@ -701,12 +965,15 @@ def shot_path(start: tuple, bounces: list, end: tuple, flat: bool = False) -> st
     return d
 
 
-def table_svg(game: dict, animate_from: int = 0) -> str:
+def table_svg(game: dict, animate_from: int = 0, render_id: int = 0) -> str:
     """탁구대 SVG. 왼쪽이 Lemma 쪽(깨는 쪽 역할) 또는 나(막는 쪽 역할), 오른쪽이 반박하는 쪽이다.
 
     지금까지 친 공을 번호와 경로, 튄 자리로 표시한다. animate_from번째 공부터는 차례대로 날아가는 애니메이션으로 보여준다.
     플레이어의 공과 컴퓨터의 응답이 한 번에 처리되어도(예: 리시브 → Lemma의 수비) 두 공이 순서대로 보이게 하려는 것이다.
     이미 보여준 공은 다시 날리지 않는다 (화면이 다시 그려질 때마다 애니메이션이 반복되지 않게).
+
+    render_id는 그림마다 다르게 넣는 번호다. 그림은 data URI로 전달되는데, 내용이 같은 그림(예: 다음 포인트의 같은 단계)을 다시 보내면
+    브라우저가 이미 애니메이션이 끝난 지난 그림을 그대로 재사용해서 공이 날아가지 않는다.
 
     st.html은 SVG를 걸러내므로 st.image로 보여준다. 이미지 안에서는 화면 테마 색을 쓸 수 없어서
     글자는 밝은 테마와 어두운 테마 모두에서 보이는 회색으로 칠한다. 애니메이션은 SVG 기본 기능(SMIL)이라 스크립트가 필요 없다.
@@ -759,7 +1026,7 @@ def table_svg(game: dict, animate_from: int = 0) -> str:
     claim = CLAIM[game["kind"]]
     left, right = (f"Lemma ({claim}라고 주장)", "나 (반박)") if role == "break" else ("나 (Lemma 편)", "컴퓨터 (반박)")
     label = 'font-family="sans-serif" font-size="13" fill="#888780"'
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 30 680 182" width="680" height="182">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 30 680 182" width="680" height="182" data-render="{render_id}">
   <rect x="40" y="65" width="600" height="110" rx="4" fill="#E1F5EE" stroke="#0F6E56"/>
   <line x1="340" y1="55" x2="340" y2="185" stroke="#5F5E5A" stroke-width="3"/>
   <line x1="40" y1="120" x2="640" y2="120" stroke="#0F6E56" stroke-width="0.5" stroke-dasharray="4 4"/>
@@ -838,11 +1105,24 @@ def finish_point(game: dict, sid: str, landed: bool, i: int | None, pumped: str 
     game["phase"] = "done" if max(game["score"]) >= WIN_POINTS else "result"
 
 
+LEMMA_SERVE_WINDOW = 3  # Lemma가 서브할 m 후보 수: 포인트마다 스테이지의 m_values에서 한 칸씩 올라가는 창
+
+
+def lemma_serve(m_values: list[int], point: int) -> int:
+    """깨는 쪽 게임에서 Lemma가 서브하는 m. 포인트가 진행될수록 커지는 흐름은 두되, 창 안에서 무작위로 골라
+    경기마다 같은 m 순서가 반복되지 않게 한다. 예: m_values = [3, 4, 5, 6, 7]이면 1포인트 3~5, 2포인트 4~6, 3포인트 5~7.
+    m_values 밖의 m은 쓰지 않는다 (증명문·스테이지 테스트가 m_values로 확인한다).
+    """
+    values = sorted(m_values)
+    low = min(point, len(values) - 1)
+    return random.choice(values[low:low + LEMMA_SERVE_WINDOW])
+
+
 def next_point(game: dict, stage: dict) -> None:
     game.update(point=game["point"] + 1, word=None, split=None, smash=None, computer_mode=None,
                 analysis=None, best=None)
     if game["role"] == "break":
-        game.update(phase="receive", m=stage["m_values"][min(game["point"], len(stage["m_values"]) - 1)])
+        game.update(phase="receive", m=lemma_serve(stage["m_values"], game["point"]))
     else:
         game.update(phase="serve")
 
@@ -959,9 +1239,10 @@ def play_defend(game: dict, stage: dict, key: str) -> None:
         preview = guard_regular(word, m, slider_key) if kind == "pumping" else guard_cfl(word, m, slider_key)
         if st.button("수비", type="primary", key=f"{key}-guard-btn", disabled=preview is None):
             if kind == "pumping":
-                result = api.pumping_computer_smash(sid, word, m, preview["start"], preview["end"])
+                result = api.pumping_computer_smash(sid, word, m, preview["start"], preview["end"],
+                                                    seed=random.randrange(2**31))
             else:
-                result = api.cfl_computer_smash(sid, word, m, preview["cuts"])
+                result = api.cfl_computer_smash(sid, word, m, preview["cuts"], seed=random.randrange(2**31))
             if not result["ok"]:
                 st.error(result["error"])
             else:
@@ -972,27 +1253,25 @@ def play_defend(game: dict, stage: dict, key: str) -> None:
 
 def pumping_chapter() -> None:
     """Pumping Rally 장(펌핑 게임). 사이드바에서 챕터 → 게임 종류(정규·문맥자유) → 스테이지 → 역할을 고르고,
-    본문 위쪽에 공통 규칙, 그 아래에 고른 게임의 규칙을 둔다."""
+    본문 위쪽에 공통 규칙, 그 아래에 고른 게임의 규칙을 둔다. 스테이지를 고르기 전에는 규칙만 보인다."""
     kind = KINDS[st.sidebar.radio("게임 종류", list(KINDS), key="pumping-kind")]
-    st.header("Pumping Rally")
-    st.caption("펌핑 보조정리를 탁구 랠리로 겨루는 게임")
-    with st.expander("공통 규칙 (처음이라면 먼저 읽어보세요)", expanded=True):
-        st.markdown(COMMON_RULES)
+    stage = pick_stage(api.list_pumping_stages(kind), f"pumping-{kind}-stage")
+    role = ROLES[st.sidebar.radio("역할", list(ROLES), key="pumping-role")]
+    chapter_intro("Pumping Rally", "펌핑 보조정리를 탁구 랠리로 겨루는 게임",
+                  "공통 규칙 (처음이라면 먼저 읽어보세요)", COMMON_RULES, expanded=stage is None)
     with st.container(border=True):
         st.markdown(KIND_RULES[kind])
+    if stage is None:
+        st.info(PICK_STAGE_MESSAGE)
+        return
     st.divider()
 
-    stages = api.list_pumping_stages(kind)
-    stage = st.sidebar.selectbox(
-        "스테이지", stages, format_func=lambda s: f"{s['id']} · {s['title']}", filter_mode=None
-    )
-    role = ROLES[st.sidebar.radio("역할", list(ROLES), key="pumping-role")]
     sid = stage["id"]
     key = f"{sid}-{role}-game"
     if key not in st.session_state:
         game = new_game(role, kind)
         if role == "break":
-            game["m"] = stage["m_values"][0]
+            game["m"] = lemma_serve(stage["m_values"], 0)
         st.session_state[key] = game
     game = st.session_state[key]
 
@@ -1008,7 +1287,9 @@ def pumping_chapter() -> None:
     # 지난번 화면 뒤로 새로 친 공만 날아가게 한다. 새 포인트가 시작되어 공 수가 줄면 처음부터 다시 센다.
     shots = shots_done(game)
     shown = game.get("shown_shots", 0)
-    st.image(table_svg(game, animate_from=shown if shown <= shots else 0), width="stretch")
+    render_id = st.session_state.get("rally-render", 0) + 1
+    st.session_state["rally-render"] = render_id
+    st.image(table_svg(game, animate_from=shown if shown <= shots else 0, render_id=render_id), width="stretch")
     game["shown_shots"] = shots
     shot_cards(game)
 
@@ -1231,6 +1512,8 @@ def main() -> None:
         pumping_chapter()
     elif chapter == "tm":
         tm_chapter()
+    elif chapter == "npda":
+        npda_chapter()
     else:
         st.info("아직 준비 중인 챕터예요.")
 

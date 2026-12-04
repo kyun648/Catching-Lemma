@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from .dfa import Issue
 
 BLANK = "□"
+BLANK_ALIAS = "_"  # 키보드로 □를 적기 어려워서, 편집기에서 _를 적으면 □로 바꾼다. 그래서 _는 테이프 기호로 쓰지 않는다
 MOVES = ("L", "R")
 MAX_TM_STEPS = 2000  # 화면에서 한 번 실행할 때 허용하는 이동 수. 넘으면 "멈추지 않음(상한)"으로 본다
 MAX_TM_WORD_LENGTH = 100  # 화면에서 실행하는 입력의 최대 길이. 순간 표현 하나가 테이프 전체를 담아서, 길이 × 200개만큼 글자를 만든다
@@ -116,6 +117,8 @@ class TM:
         for sym in self.tape_alphabet:
             if len(sym) != 1 or sym.isspace() or sym == ",":
                 issues.append(Issue("error", f"테이프 기호 '{sym}'는 쉼표와 빈칸이 아닌 한 글자여야 해요."))
+            elif sym == BLANK_ALIAS:
+                issues.append(Issue("error", f"'{BLANK_ALIAS}'는 빈칸 {BLANK}을 키보드로 적는 기호라서 테이프 기호로 쓸 수 없어요."))
         if BLANK in self.alphabet:
             issues.append(Issue("error", f"빈칸 {BLANK}은 입력 기호가 될 수 없어요."))
         if self.start not in state_set:
