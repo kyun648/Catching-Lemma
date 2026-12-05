@@ -1,4 +1,4 @@
-"""화면(app.py) 동작 검사. Streamlit AppTest로 브라우저 없이 화면을 실행하고 버튼·입력을 조작한다.
+"""화면(catching_lemma/app.py) 동작 검사. Streamlit AppTest로 브라우저 없이 화면을 실행하고 버튼·입력을 조작한다.
 
 DFA·NFA 장은 채점까지, Pumping Rally 장의 두 게임(정규·문맥자유)은 두 역할로 경기가 끝날 때까지 진행한다.
 경기 결과가 매번 같도록, 이기는 수가 정해진 스테이지와 수만 고른다
@@ -10,10 +10,12 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-import app  # app.py는 직접 실행할 때만 main()을 부르므로 가져와도 화면이 실행되지 않는다
 from catching_lemma import api
+from catching_lemma import app  # 화면 모듈. 직접 실행할 때만 main()을 부르므로 가져와도 화면이 실행되지 않는다
 
-APP = str(Path(__file__).resolve().parent.parent / "app.py")
+ROOT = Path(__file__).resolve().parent.parent
+APP = str(ROOT / "app.py")  # 저장소에서 실행하는 입구 (catching_lemma.app.main을 부름)
+PACKAGE_APP = str(ROOT / "catching_lemma" / "app.py")  # 설치한 catching-lemma 명령이 실행하는 파일
 BREAK = "깨는 쪽 (Lemma에 반박)"
 DEFEND = "막는 쪽 (Lemma 편)"
 MAX_POINTS = 5  # 3포인트 선승이라 경기는 길어야 5포인트
@@ -37,7 +39,7 @@ def open_stage(chapter: str, stage_id: str) -> AppTest:
 
 
 PUMPING_CHAPTER = "5. Pumping Rally"
-KINDS = {"pumping": "정규 펌핑 게임 (w = xyz)", "cfl_pumping": "문맥자유 펌핑 게임 (w = uvxyz)"}  # app.py의 KINDS
+KINDS = {"pumping": "정규 펌핑 게임 (w = xyz)", "cfl_pumping": "문맥자유 펌핑 게임 (w = uvxyz)"}  # catching_lemma/app.py의 KINDS
 
 
 def open_game(kind: str, stage_id: str, role: str) -> AppTest:
@@ -101,6 +103,17 @@ def test_app_starts_with_five_chapters():
     at.run()
     assert not at.exception, at.exception
     assert at.sidebar.radio[0].options == ["1. DFA", "2. NFA", "3. NPDA", "4. 튜링 머신", PUMPING_CHAPTER]
+
+
+def test_installed_entry_runs_the_same_screen():
+    """설치한 catching-lemma 명령이 실행하는 catching_lemma/app.py도 저장소 입구(app.py)와 같은 첫 화면을 띄운다."""
+    screens = []
+    for path in (APP, PACKAGE_APP):
+        at = AppTest.from_file(path, default_timeout=60)
+        at.run()
+        assert not at.exception, at.exception
+        screens.append((at.sidebar.radio[0].options, [m.value for m in at.info]))
+    assert screens[0] == screens[1]
 
 
 @pytest.mark.parametrize("stage_id, first_counterexample", [("tm-01", "b"), ("tm-02", "ab"), ("tm-03", "abc")])
@@ -476,7 +489,7 @@ def editor_stub_app(chapter: str, builder: str, machines: dict, stage_id: str) -
     def script(chapter, builder, machines):
         import streamlit as st
 
-        import app as screen
+        from catching_lemma import app as screen
         original = getattr(screen, builder)
         name = st.session_state.get("machine", "a")
         setattr(screen, builder, lambda stage, key: (machines[name][0], list(machines[name][1])))
@@ -725,7 +738,7 @@ def test_pumping_rules_state_points_and_mistake_rates():
 
 def point_result_app(best: dict) -> AppTest:
     def script(best):
-        import app as screen
+        from catching_lemma import app as screen
         split = {"start": 0, "end": 1, "x": "", "y": "a", "z": "aa"}
         game = {"role": "defend", "m": 3, "kind": "pumping", "split": split, "best": best, "computer_mode": "best",
                 "smash": {"landed": False, "i": None, "pumped": None},

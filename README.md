@@ -47,6 +47,17 @@ streamlit run app.py
 
 브라우저에서 `http://localhost:8501`이 열립니다.
 
+### pip으로 설치해서 실행하기
+
+저장소를 받지 않고 설치해서 실행할 수도 있습니다. 위와 같이 가상환경을 만들고 활성화한 뒤 아래 명령을 실행합니다. [Git](https://git-scm.com)이 필요합니다.
+
+```bash
+pip install git+https://github.com/kyun648/Catching-Lemma.git
+catching-lemma
+```
+
+`catching-lemma` 뒤에 Streamlit 옵션을 붙일 수 있습니다 (예: `catching-lemma --server.port 8502`).
+
 <br>
 
 ## 사용 방법
@@ -100,8 +111,10 @@ streamlit run app.py
 
 ```
 catching-lemma/
-├── app.py                      # Streamlit 화면 (catching_lemma.api만 사용)
+├── app.py                      # 저장소에서 실행하는 입구 (catching_lemma/app.py의 main()을 부름)
 ├── catching_lemma/
+│   ├── app.py                  # Streamlit 화면 (catching_lemma.api만 사용)
+│   ├── cli.py                  # pip으로 설치했을 때의 실행 명령 catching-lemma
 │   ├── api.py                  # 화면과 엔진 사이 창구 (dict로 주고받기)
 │   ├── engine/
 │   │   ├── dfa.py              # DFA 표현, 검증, 실행, 최단 반례, 최소 상태 수
@@ -125,6 +138,8 @@ catching-lemma/
 ├── docs/
 │   ├── images/                 # README의 스크린샷과 데모 GIF
 │   └── limits.md               # 상한값 한눈에 보기
+├── pyproject.toml              # pip 설치 설정 (의존성, 스테이지 JSON 포함, catching-lemma 명령)
+├── requirements.txt            # 저장소에서 실행할 때 설치하는 패키지 (pytest 포함)
 └── tests/                      # pytest 테스트 (test_app.py는 Streamlit AppTest로 화면 동작을 확인)
 ```
 

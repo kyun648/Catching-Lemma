@@ -1,6 +1,6 @@
 """화면과 엔진 사이 창구(catching_lemma.api) 테스트.
 
-- app.py가 api만 쓰는지 (경계 규칙)
+- 화면(catching_lemma/app.py)이 api만 쓰는지 (경계 규칙)
 - api의 입력과 출력이 모두 JSON으로 바꿀 수 있는 값인지
 """
 
@@ -14,7 +14,7 @@ import pytest
 
 from catching_lemma import api
 
-APP = Path(__file__).resolve().parent.parent / "app.py"
+APP = Path(__file__).resolve().parent.parent / "catching_lemma" / "app.py"
 
 DFA_WRONG = {  # dfa-01에 대한 틀린 답: "a로 시작"만 확인한다
     "type": "dfa",
@@ -52,7 +52,7 @@ def roundtrips_as_json(value) -> bool:
 
 
 def test_app_imports_only_api_from_package():
-    """app.py는 catching_lemma 패키지에서 api 모듈만 가져온다."""
+    """화면(catching_lemma/app.py)은 catching_lemma 패키지에서 api 모듈만 가져온다."""
     tree = ast.parse(APP.read_text(encoding="utf-8"))
     used = []
     for node in ast.walk(tree):
@@ -65,6 +65,14 @@ def test_app_imports_only_api_from_package():
                 used.append(node.module)
     assert used, "app.py가 catching_lemma.api를 쓰지 않고 있어요"
     assert set(used) == {"catching_lemma.api"}, f"api 말고 다른 모듈을 쓰고 있어요: {sorted(set(used))}"
+
+
+def test_root_app_only_calls_package_main():
+    """저장소 맨 위의 app.py는 입구일 뿐이다. 화면 코드는 catching_lemma/app.py에만 둔다."""
+    tree = ast.parse((APP.parent.parent / "app.py").read_text(encoding="utf-8"))
+    imports = [(n.module, [a.name for a in n.names]) for n in tree.body if isinstance(n, ast.ImportFrom)]
+    assert imports == [("catching_lemma.app", ["main"])]
+    assert [type(n).__name__ for n in tree.body] == ["Expr", "ImportFrom", "If"]  # 문서 문자열, import, main() 부르기
 
 
 # ---------- 출력 형식 ----------
