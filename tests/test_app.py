@@ -100,14 +100,14 @@ def test_app_starts_with_five_chapters():
     at = AppTest.from_file(APP, default_timeout=60)
     at.run()
     assert not at.exception, at.exception
-    assert at.sidebar.radio[0].options == ["1. DFA", "2. NFA", "3. NPDA", "4. 튜링 기계", PUMPING_CHAPTER]
+    assert at.sidebar.radio[0].options == ["1. DFA", "2. NFA", "3. NPDA", "4. 튜링 머신", PUMPING_CHAPTER]
 
 
 @pytest.mark.parametrize("stage_id, first_counterexample", [("tm-01", "b"), ("tm-02", "ab"), ("tm-03", "abc")])
 def test_tm_chapter_grades_and_runs(stage_id, first_counterexample):
-    """튜링 기계 장: 기본 입력(상태 q0, q1, 전이 없음)은 아무것도 받아들이지 않으므로, 가장 짧은 받아들일 문자열이 반례다.
+    """튜링 머신 장: 기본 입력(상태 q0, q1, 전이 없음)은 아무것도 받아들이지 않으므로, 가장 짧은 받아들일 문자열이 반례다.
     반례가 나오면 '문자열 직접 실행해보기'에 그 문자열이 채워지고 실행 결과(멈춤)가 보인다."""
-    at = open_chapter("4. 튜링 기계")
+    at = open_chapter("4. 튜링 머신")
     at.sidebar.selectbox[0].set_value(stage_id).run()
     assert not at.exception, at.exception
     button(at, "채점하기").click().run()
@@ -119,7 +119,7 @@ def test_tm_chapter_grades_and_runs(stage_id, first_counterexample):
 
 def test_tm_extra_tape_symbol_underscore_is_the_blank():
     """추가 테이프 기호에 _를 적어도 □가 하나 더 생기지 않는다 (_는 빈칸을 키보드로 적는 기호)."""
-    at = open_stage("4. 튜링 기계", "tm-01")
+    at = open_stage("4. 튜링 머신", "tm-01")
     tape_input = next(t for t in at.text_input if t.label.startswith("추가 테이프 기호"))
     tape_input.set_value("x, _").run()
     assert not at.exception, at.exception
@@ -128,16 +128,16 @@ def test_tm_extra_tape_symbol_underscore_is_the_blank():
 
 
 def test_tm_rules_highlight_underscore_for_blank():
-    """튜링 기계 규칙은 □를 _로 적는 법을 굵은 글씨의 따로 된 줄로 알려준다 (키보드로 □를 적기 어려워서)."""
-    at = open_chapter("4. 튜링 기계")
-    rules = next(e for e in at.expander if e.label.startswith("튜링 기계 규칙"))
+    """튜링 머신 규칙은 □를 _로 적는 법을 굵은 글씨의 따로 된 줄로 알려준다 (키보드로 □를 적기 어려워서)."""
+    at = open_chapter("4. 튜링 머신")
+    rules = next(e for e in at.expander if e.label.startswith("튜링 머신 규칙"))
     text = " ".join(m.value for m in rules.markdown)
     assert f"- **빈칸 {api.BLANK}은 키보드의 `_`(밑줄)로 적으면 돼요.**" in text
 
 
 def test_tm_run_input_is_capped():
     """직접 실행 입력칸은 MAX_TM_WORD_LENGTH글자까지만 받는다. 더 긴 값은 Streamlit이 잘라서, api.run의 ValueError에 닿지 않는다."""
-    at = open_stage("4. 튜링 기계", "tm-01")
+    at = open_stage("4. 튜링 머신", "tm-01")
 
     def word_input():
         return next(t for t in at.text_input if t.label.startswith("입력 문자열"))
@@ -149,7 +149,7 @@ def test_tm_run_input_is_capped():
     assert any("거부 (종료 상태가 아닌 곳에서 멈춤)" in m.value for m in at.markdown)  # 잘린 입력으로 실행됨
 
 
-CHAPTER_RULES = {"1. DFA": "DFA 규칙", "2. NFA": "NFA 규칙", "3. NPDA": "NPDA 규칙", "4. 튜링 기계": "튜링 기계 규칙",
+CHAPTER_RULES = {"1. DFA": "DFA 규칙", "2. NFA": "NFA 규칙", "3. NPDA": "NPDA 규칙", "4. 튜링 머신": "튜링 머신 규칙",
                  PUMPING_CHAPTER: "공통 규칙"}
 
 
@@ -172,7 +172,7 @@ def test_chapter_shows_rules_until_a_stage_is_picked(chapter):
 def test_picked_stage_survives_switching_chapters():
     """다른 장에 다녀와도 고른 스테이지가 그대로다 (선택 상자 값은 Streamlit이 지우지만 따로 기억해 둔다)."""
     at = open_stage("1. DFA", "dfa-03")
-    at.sidebar.radio[0].set_value("4. 튜링 기계").run()
+    at.sidebar.radio[0].set_value("4. 튜링 머신").run()
     at.sidebar.radio[0].set_value("1. DFA").run()
     assert not at.exception, at.exception
     assert at.sidebar.selectbox[0].value == "dfa-03"
@@ -454,3 +454,309 @@ def test_break_win_message_matches_whether_proof_was_made(kind, stage_id, templa
     assert any("가 아니에요" in t for t in texts)
     assert any(made in t for t in texts)
     assert not any(missing in t for t in texts)
+
+
+# ---------- 설계 장 공통 화면: 스테이지 머리말, 채점 결과, 직접 실행, 오류 표시 ----------
+#
+# 튜링 머신·NPDA 장의 채점 결과와 직접 실행 화면을 글자 그대로 확인한다 (두 장이 같은 화면 함수를 나눠 쓰므로).
+# AppTest는 최소 지원 버전(1.61)에서 표 편집기(st.data_editor)를 조작할 수 없어서, 편집기 함수(build_tm, build_npda)를
+# 정해 둔 기계를 돌려주는 함수로 잠시 바꿔서 장을 실행한다. session_state["machine"]으로 기계를 고른다.
+
+TM_STAGE = api.list_stages("tm")[0]  # tm-01, 알파벳 a, b
+NPDA_STAGE = api.list_stages("npda")[0]  # npda-01, 알파벳 a, b
+
+
+def reference_machine(stage_id: str) -> dict:
+    from catching_lemma.stages import load_stages
+    return next(s for s in load_stages() if s.id == stage_id).reference.to_dict()
+
+
+def editor_stub_app(chapter: str, builder: str, machines: dict, stage_id: str) -> AppTest:
+    """machines: {이름: (기계, 편집기 오류 목록)}. 처음에는 "a" 기계를 쓴다."""
+    def script(chapter, builder, machines):
+        import streamlit as st
+
+        import app as screen
+        original = getattr(screen, builder)
+        name = st.session_state.get("machine", "a")
+        setattr(screen, builder, lambda stage, key: (machines[name][0], list(machines[name][1])))
+        try:
+            getattr(screen, chapter)()
+        finally:
+            setattr(screen, builder, original)
+
+    at = AppTest.from_function(script, args=(chapter, builder, machines), default_timeout=60)
+    at.run()
+    at.sidebar.selectbox[0].set_value(stage_id).run()
+    assert not at.exception, at.exception
+    return at
+
+
+def run_input(at: AppTest):
+    return next(t for t in at.text_input if t.label.startswith("입력 문자열"))
+
+
+def run_expander(at: AppTest):
+    return next(e for e in at.expander if e.label == "문자열 직접 실행해보기")
+
+
+TM_EMPTY = {"type": "tm", "states": ["q0", "q1"], "alphabet": ["a", "b"], "tape_alphabet": ["a", "b", "□"],
+            "start": "q0", "accept": [], "transitions": {}}
+TM_RUNAWAY = dict(TM_EMPTY, transitions={"q0": {s: ["q0", s, "R"] for s in ("a", "b", "□")}})  # 오른쪽으로 끝없이
+
+
+def tm_app(**extra) -> AppTest:
+    machines = {"a": (TM_EMPTY, []), "correct": (reference_machine("tm-01"), []), "runaway": (TM_RUNAWAY, []),
+                "broken": (TM_EMPTY, ["δ(q0, a) — 'q0, x' 형식이 아니에요 (*예시*)"]), **extra}
+    return editor_stub_app("tm_chapter", "build_tm", machines, "tm-01")
+
+
+def test_design_stage_header_shows_title_description_and_hint():
+    at = tm_app()
+    assert [s.value for s in at.subheader] == [TM_STAGE["title"]]
+    assert TM_STAGE["description"] in [m.value for m in at.markdown]
+    hint = next(e for e in at.expander if e.label == "힌트")
+    assert [m.value for m in hint.markdown] == [TM_STAGE["hint"]]
+
+
+def test_tm_correct_result_and_checked_range():
+    at = tm_app()
+    at.session_state["machine"] = "correct"
+    button(at, "채점하기").click().run()
+    graded = api.grade("tm-01", reference_machine("tm-01"))
+    assert [s.value for s in at.success] == [f"정답이에요. 상태 {graded['used_states']}개"]
+    assert not at.error
+    assert (f"길이 1~{graded['checked_length']}인 모든 문자열을 정답 기계와 비교했어요. 두 튜링 머신이 같은 언어를 받아들이는지는 "
+            "일반적으로 판정할 수 없는 문제라서, 채점은 이 범위 안에서의 확인이에요.") in [c.value for c in at.caption]
+    assert not run_expander(at).proto.expanded and run_input(at).value == ""
+
+
+def test_tm_counterexample_fills_run_box():
+    at = tm_app()
+    button(at, "채점하기").click().run()
+    assert [e.value for e in at.error] == ["반례: `b` — 이 문자열은 받아들여야 하는데, 만든 기계는 거부해요."]
+    assert run_expander(at).proto.expanded
+    assert run_input(at).value == "b" and run_input(at).key == "tm-01-try-b"
+    assert "`b`: **거부 (종료 상태가 아닌 곳에서 멈춤)**, 0번 이동" in [m.value for m in at.markdown]
+
+
+def test_tm_not_halting_counterexample():
+    at = tm_app()
+    at.session_state["machine"] = "runaway"
+    button(at, "채점하기").click().run()
+    graded = api.grade("tm-01", TM_RUNAWAY)
+    assert graded["not_halting"]
+    should = "받아들여야" if graded["expected"] else "거부해야"
+    assert [e.value for e in at.error] == [
+        f"반례: `{graded['counterexample']}` — 이 문자열은 {should} 하는데, 만든 기계는 {api.TM_CHECK_STEPS:,}번 이동해도 멈추지 않아요."]
+
+
+def test_tm_editor_errors_block_grading_and_running():
+    at = tm_app()
+    at.session_state["machine"] = "broken"
+    at.run()
+    assert [e.value for e in at.error] == ["δ\\(q0, a\\) — 'q0, x' 형식이 아니에요 \\(\\*예시\\*\\)"]
+    button(at, "채점하기").click().run()
+    assert at.error[-1].value == "위의 오류를 먼저 고쳐주세요."
+    assert "위의 오류를 고치면 실행할 수 있어요." in [c.value for c in at.caption]
+
+
+def test_tm_run_box_warns_about_unknown_letters_and_empty_word():
+    at = tm_app()
+    at.session_state["machine"] = "correct"
+    run_input(at).set_value("ac").run()
+    assert [w.value for w in at.warning] == ["입력 기호(a, b)가 아닌 글자가 있어요: c"]
+    run_input(at).set_value("").run()
+    assert "빈 문자열은 따지지 않아요. 문자열을 적어주세요." in [c.value for c in at.caption]
+
+
+def test_result_is_hidden_after_the_machine_changes():
+    at = tm_app()
+    button(at, "채점하기").click().run()
+    assert at.error
+    at.session_state["machine"] = "correct"
+    at.run()
+    assert not at.error and not at.success  # 채점 뒤에 기계가 바뀌면 지난 결과는 보여주지 않는다
+    at.session_state["machine"] = "a"
+    at.run()
+    assert [e.value for e in at.error] == ["반례: `b` — 이 문자열은 받아들여야 하는데, 만든 기계는 거부해요."]  # 같은 기계로 돌아오면 다시 보인다
+
+
+NPDA_EMPTY = {"type": "npda", "states": ["q0", "q1"], "alphabet": ["a", "b"], "stack_alphabet": ["z"],
+              "start": "q0", "accept": [], "transitions": []}
+# 빈 문자열을 받아들이려면 스택을 20칸 쌓아야 한다: 스택 높이 상한(입력 길이 × 3 + 12)에 걸린다
+NPDA_TALL = dict(NPDA_EMPTY, stack_alphabet=["z", "1"], states=["q0", "q2"], accept=["q2"],
+                 transitions=[["q0", "λ", "z", "q2", "1" * 19 + "z"]])
+# λ 전이로 1, 2, 3을 마구 쌓는다: 순간 표현이 탐색 상한을 넘는다
+NPDA_BLOW = dict(NPDA_EMPTY, stack_alphabet=["z", "1", "2", "3"],
+                 transitions=[["q0", "λ", t, "q0", s + t] for t in ("z", "1", "2", "3") for s in ("1", "2", "3")])
+
+
+def npda_app() -> AppTest:
+    machines = {"a": (NPDA_EMPTY, []), "correct": (reference_machine("npda-01"), []), "tall": (NPDA_TALL, []),
+                "blow": (NPDA_BLOW, []), "broken": (NPDA_EMPTY, ["1번째 줄 — 상태를 골라주세요 (예: q0)."])}
+    return editor_stub_app("npda_chapter", "build_npda", machines, "npda-01")
+
+
+def test_npda_correct_result_and_accepting_run():
+    at = npda_app()
+    at.session_state["machine"] = "correct"
+    button(at, "채점하기").click().run()
+    graded = api.grade("npda-01", reference_machine("npda-01"))
+    assert [s.value for s in at.success] == [f"정답이에요. 상태 {graded['used_states']}개"]
+    assert (f"길이 0~{graded['checked_length']}인 모든 문자열을 정답 기계와 비교했어요. 두 NPDA가 같은 언어를 받아들이는지는 "
+            "일반적으로 판정할 수 없는 문제라서, 채점은 이 범위 안에서의 확인이에요.") in [c.value for c in at.caption]
+    run_input(at).set_value("ab").run()
+    assert "`ab`: **받아들임**" in [m.value for m in at.markdown]
+    assert at.code[0].value.startswith("(q0, ab, z)\n⊢ ")
+    assert "받아들이는 갈래 하나의 순간 표현이에요 (상태, 남은 입력, 스택). 스택은 맨 왼쪽이 맨 위예요." in [c.value for c in at.caption]
+
+
+def test_npda_counterexample_and_rejecting_run():
+    at = npda_app()
+    button(at, "채점하기").click().run()
+    assert [e.value for e in at.error] == ["반례: λ (빈 문자열) — 이 문자열은 받아들여야 하는데, 만든 기계는 거부해요."]
+    assert run_expander(at).proto.expanded and run_input(at).value == "" and run_input(at).key == "npda-01-try-"
+    assert ("λ (빈 문자열): **거부** — 입력을 끝까지 읽고 종료 상태에 닿는 갈래가 없어요 (순간 표현 1개를 살펴봤어요)."
+            in [m.value for m in at.markdown])
+
+
+def test_npda_search_limit_counterexample():
+    at = npda_app()
+    at.session_state["machine"] = "blow"
+    button(at, "채점하기").click().run()
+    assert [e.value for e in at.error] == [
+        f"반례: λ (빈 문자열) — 이 문자열은 받아들여야 하는데, 만든 기계는 순간 표현을 {api.NPDA_CHECK_CONFIGS:,}개 살펴봐도 판정이 끝나지 않아요."]
+    assert (f"λ (빈 문자열): **판정하지 못함** — 순간 표현을 {api.MAX_NPDA_CONFIGS:,}개 살펴봐도 끝나지 않았어요."
+            in [m.value for m in at.markdown])
+
+
+def test_npda_stack_height_notes_use_the_engine_limit():
+    """스택 높이 상한 안내의 숫자: 빈 문자열은 12, 두 글자는 18 (입력 길이 × 3 + 12)."""
+    at = npda_app()
+    at.session_state["machine"] = "tall"
+    button(at, "채점하기").click().run()
+    captions = [c.value for c in at.caption]
+    assert ("이 문자열에서 스택이 12(입력 길이 × 3 + 12)보다 높아지는 갈래는 살펴보지 않았어요. "
+            "스택을 그보다 높이 쌓아야만 받아들이는 설계라면 덜 쌓도록 바꿔보세요.") in captions
+    assert "스택이 12보다 높아지는 갈래는 살펴보지 않았어요. λ 전이로 스택을 끝없이 쌓는 곳이 있는지 확인해보세요." in captions
+    run_input(at).set_value("ab").run()
+    assert ("스택이 18보다 높아지는 갈래는 살펴보지 않았어요. λ 전이로 스택을 끝없이 쌓는 곳이 있는지 확인해보세요."
+            in [c.value for c in at.caption])
+
+
+def test_npda_editor_errors_and_unknown_letters():
+    at = npda_app()
+    at.session_state["machine"] = "broken"
+    at.run()
+    assert [e.value for e in at.error] == ["1번째 줄 — 상태를 골라주세요 \\(예: q0\\)\\."]
+    button(at, "채점하기").click().run()
+    assert at.error[-1].value == "위의 오류를 먼저 고쳐주세요."
+    assert "위의 오류를 고치면 실행할 수 있어요." in [c.value for c in at.caption]
+    at.session_state["machine"] = "a"
+    run_input(at).set_value("a_c").run()
+    assert [w.value for w in at.warning] == ["입력 기호(a, b)가 아닌 글자가 있어요: \\_, c"]
+
+
+def test_dfa_stage_header_and_result_hidden_after_loading_another_machine():
+    stage = next(s for s in api.list_stages("dfa") if s["id"] == "dfa-02")
+    at = open_stage("1. DFA", "dfa-02")
+    assert [s.value for s in at.subheader] == [stage["title"]]
+    assert stage["description"] in [m.value for m in at.markdown]
+    button(at, "채점하기").click().run()
+    assert any("반례" in e.value for e in at.error)
+    at.session_state["dfa-02-pending"] = api.load_machine(api.machine_json(EVEN_A), "dfa", ["a", "b"])["machine"]
+    at.run()
+    assert not any("반례" in e.value for e in at.error) and not at.success
+
+
+@pytest.mark.parametrize("role, hint_key", [(BREAK, "hint"), (DEFEND, "hint_defend")])
+def test_pumping_stage_header_shows_notation_and_role_hint(role, hint_key):
+    stage = api.list_pumping_stages("pumping")[0]
+    at = open_game("pumping", stage["id"], role)
+    assert [s.value for s in at.subheader] == [stage["title"]]
+    values = [m.value for m in at.markdown]
+    assert f"$${stage['notation']}$$" in values and stage["description"] in values
+    assert values.index(f"$${stage['notation']}$$") < values.index(stage["description"])
+    hint = next(e for e in at.expander if e.label == "힌트")
+    assert [m.value for m in hint.markdown] == [stage[hint_key]]
+
+
+# ---------- 장 머리말과 규칙 문장 ----------
+
+
+CHAPTER_HEADERS = {"1. DFA": ("DFA", "DFA 규칙"), "2. NFA": ("NFA", "NFA 규칙"), "3. NPDA": ("NPDA", "NPDA 규칙"),
+                   "4. 튜링 머신": ("튜링 머신", "튜링 머신 규칙"), PUMPING_CHAPTER: ("Pumping Rally", "공통 규칙")}
+
+
+@pytest.mark.parametrize("chapter", list(CHAPTER_HEADERS))
+def test_every_chapter_opens_with_its_header_and_rules_label(chapter):
+    """메뉴의 모든 장이 자기 화면으로 이어진다 ('준비 중' 안내가 나오는 장이 없다)."""
+    at = open_chapter(chapter)
+    header, rules = CHAPTER_HEADERS[chapter]
+    assert [h.value for h in at.header] == [header]
+    assert [e.label for e in at.expander][0] == f"{rules} (처음이라면 먼저 읽어보세요)"
+    assert not any("준비 중" in t for t in messages(at))
+
+
+PRACTICE_RULES_TEXT = """**연습 방식** (사이드바)
+- 스테이지: 주어진 언어의 {name}를 만들어요.
+- 자유 연습: 알파벳과 기계를 직접 정해서 문자열을 실행해봐요.
+- 만든 기계는 JSON 파일로 저장하고 다시 불러올 수 있어요."""
+
+
+@pytest.mark.parametrize("chapter, name", [("1. DFA", "DFA"), ("2. NFA", "NFA")])
+def test_design_rules_end_with_practice_modes(chapter, name):
+    at = open_chapter(chapter)
+    rules = next(e for e in at.expander if e.label.startswith(f"{name} 규칙"))
+    assert rules.markdown[0].value.rstrip().endswith(PRACTICE_RULES_TEXT.format(name=name))
+
+
+def test_pumping_rules_state_points_and_mistake_rates():
+    at = open_chapter(PUMPING_CHAPTER)
+    rules = next(e for e in at.expander if e.label.startswith("공통 규칙")).markdown[0].value
+    assert "- 스매시가 들어가면(펌핑한 문자열 $\\notin L$) 깨는 쪽, 막히면 막는 쪽이 득점해요.\n- **먼저 3포인트**를 따면 이겨요." in rules
+    assert "- 컴퓨터는 최선의 수를 두지만, 처음 두 포인트에서는 가끔 실수해요 (1포인트 20%, 2포인트 10%)." in rules
+    assert "- 막는 쪽에서 컴퓨터는 $i = 0, 2, 3, 4, 5$를 시험해요. 모두 $L$ 안이면 막은 거예요." in rules
+
+
+# ---------- 포인트 결과 (막는 쪽): 컴퓨터의 최선 리시브 안내 ----------
+
+
+def point_result_app(best: dict) -> AppTest:
+    def script(best):
+        import app as screen
+        split = {"start": 0, "end": 1, "x": "", "y": "a", "z": "aa"}
+        game = {"role": "defend", "m": 3, "kind": "pumping", "split": split, "best": best, "computer_mode": "best",
+                "smash": {"landed": False, "i": None, "pumped": None},
+                "analysis": {"ok": True, "splits": [{**split, "breaking": []}], "total": 1, "beaten": 0}}
+        screen.show_point_result(game)
+
+    at = AppTest.from_function(script, args=(best,), default_timeout=60)
+    at.run()
+    assert not at.exception, at.exception
+    return at
+
+
+@pytest.mark.parametrize("best, expected", [
+    ({"ok": False}, []),
+    ({"ok": True, "winning_count": 2, "winning_words": ["aaa", "aaaa"]},
+     ["m = 3에서 컴퓨터의 최선 리시브: `aaa`, `aaaa` 같은 w는 어떤 수비도 뚫어요."]),
+    ({"ok": True, "winning_count": 0, "winning_words": []}, ["m = 3에서는 컴퓨터가 어떤 w를 보내도 막을 코스가 있어요."]),
+])
+def test_defend_point_result_mentions_best_receive_only_when_known(best, expected):
+    at = point_result_app(best)
+    assert [s.value for s in at.success] == ["수비 성공 — 컴퓨터가 i = 0, 2, 3, 4, 5 중 어떤 i로 쳐도 $xy^{i}z$가 L 안이에요. 득점!"]
+    captions = [c.value for c in at.caption]
+    assert [c for c in captions if c.startswith("m = ")] == expected
+
+
+def test_proof_after_winning_with_i_2_explains_its_own_i():
+    """경기에서 i = 2로 이겨도 aⁿbⁿ 증명문은 i = 0을 쓴다. 화면의 증명문 끝에 i를 따로 고른다는 안내가 붙는다."""
+    at = open_game("pumping", "pump-01", BREAK)
+    texts = play_break(at, "a^m b^m", 2)
+    assert any("스테이지 클리어" in t for t in texts)
+    proof = " ".join(m.value for m in at.markdown)
+    assert "$i = 0$일 때" in proof
+    assert ("i는 경기에서 스매시한 값과 상관없이 i = 0, 2, 3, 4, 5를 차례로 시험해서, "
+            "확인한 모든 m과 모든 분할에서 L 밖으로 보내는 첫 값(i = 0)을 골랐어요." in proof)

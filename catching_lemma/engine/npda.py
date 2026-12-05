@@ -33,7 +33,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from . import finite_check
-from .dfa import Issue
+from .validation import Issue, start_accept_issues, state_issues
 from .nfa import LAMBDA
 
 STACK_START = "z"  # 교재처럼 스택 시작 기호는 z
@@ -44,7 +44,6 @@ STACK_PER_SYMBOL = 3  # 스택 높이 상한 = 입력 길이 × 이 값 + MAX_ST
 MAX_STACK_EXTRA = 12
 NPDA_CHECK_MAX_LENGTH = 9  # 채점에서 확인하는 문자열 길이의 상한
 NPDA_CHECK_WORDS = 1100  # 채점에서 확인하는 문자열 수의 상한 (빈 문자열 포함). 이 안에 전부 드는 길이까지만 확인한다
-RESERVED_CHARS = ",{}"
 
 Rule = tuple[str, str, str, str, str]  # (상태, 읽을 기호 또는 λ, 스택 맨 위, 다음 상태, 넣을 문자열)
 Config = tuple[str, int, str]  # (상태, 읽은 글자 수, 스택 내용: 맨 왼쪽이 맨 위)
@@ -114,16 +113,9 @@ class NPDA:
     # ---------- 검증 ----------
 
     def validate(self) -> list[Issue]:
-        issues: list[Issue] = []
         state_set = set(self.states)
         stack_set = set(self.stack_alphabet)
-        if not self.states:
-            issues.append(Issue("error", "상태가 하나도 없어요."))
-        if len(state_set) != len(self.states):
-            issues.append(Issue("error", "같은 이름의 상태가 두 번 이상 있어요."))
-        for s in self.states:
-            if any(c in s for c in RESERVED_CHARS):
-                issues.append(Issue("error", f"상태 이름 '{s}'에는 쉼표(,)나 중괄호({{ }})를 쓸 수 없어요."))
+        issues = state_issues(self.states)
         for sym in self.stack_alphabet:
             if len(sym) != 1 or sym.isspace() or sym in (",", LAMBDA):
                 issues.append(Issue("error", f"스택 기호 '{sym}'는 쉼표·빈칸·{LAMBDA}가 아닌 한 글자여야 해요."))
@@ -134,10 +126,7 @@ class NPDA:
                 issues.append(Issue("error", f"입력 기호 '{sym}'는 쉼표·빈칸·{LAMBDA}가 아닌 한 글자여야 해요."))
         if len(set(self.alphabet)) != len(self.alphabet):
             issues.append(Issue("error", "같은 입력 기호가 두 번 이상 있어요."))
-        if self.start not in state_set:
-            issues.append(Issue("error", "시작 상태를 정해주세요."))
-        for s in sorted(self.accept - state_set):
-            issues.append(Issue("error", f"종료 상태 '{s}'가 상태 목록에 없어요."))
+        issues += start_accept_issues(self.states, self.start, self.accept)
         readable = set(self.alphabet) | {LAMBDA}
         for n, rule in enumerate(self.rules, start=1):
             if len(rule) != 5:
@@ -245,7 +234,7 @@ def find_npda_counterexample(candidate: NPDA, reference: NPDA) -> tuple[str, boo
     두 npda가 같은 언어를 받아들이는지는 판정할 수 없는 문제라서 check_words의 문자열만 확인하는 유한 확인이다.
     확인하는 문자열은 두 기계의 알파벳을 합쳐서 만든다 (후보에만 있는 글자를 받아들이는 기계도 잡아낸다).
     정답 기계의 알파벳 밖의 글자가 섞인 문자열은 스테이지 언어에 들지 않으므로, 정답 기계를 돌리지 않고 거부로 본다
-    (튜링 기계 채점과 같은 규칙).
+    (튜링 머신 채점과 같은 규칙).
     후보의 판정이 None이면 그 문자열에서 순간 표현 수 상한(NPDA_CHECK_CONFIGS)에 걸렸다는 뜻이다.
     """
     reference_letters = set(reference.alphabet)

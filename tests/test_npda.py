@@ -159,3 +159,29 @@ def test_validate_checks_input_symbols(alphabet, part):
     m = NPDA.from_dict({"type": "npda", "states": ["q0"], "alphabet": alphabet, "start": "q0", "accept": [],
                         "transitions": []})
     assert any(part in i.message and i.level == "error" for i in m.validate())
+
+
+def test_validate_messages_and_order():
+    """설계 문제는 정해진 순서와 문구로 나온다 (상태 → 스택·입력 기호 → 시작·종료 상태 → 전이 목록)."""
+    bad = NPDA.from_dict({"type": "npda", "states": ["q0", "q0", "q{1"], "alphabet": ["a", L, "a", "bb"],
+                          "stack_alphabet": ["11", L], "start": "q9", "accept": ["qx"],
+                          "transitions": [["q0", "c", "y", "q5", "0z"], ["q0", "a"], ["q7", "a", Z, "q0", Z]]})
+    assert [(i.level, i.message) for i in bad.validate()] == [
+        ("error", "같은 이름의 상태가 두 번 이상 있어요."),
+        ("error", "상태 이름 'q{1'에는 쉼표(,)나 중괄호({ })를 쓸 수 없어요."),
+        ("error", "스택 기호 '11'는 쉼표·빈칸·λ가 아닌 한 글자여야 해요."),
+        ("error", "스택 기호 'λ'는 쉼표·빈칸·λ가 아닌 한 글자여야 해요."),
+        ("error", "입력 기호 'λ'는 쉼표·빈칸·λ가 아닌 한 글자여야 해요."),
+        ("error", "입력 기호 'bb'는 쉼표·빈칸·λ가 아닌 한 글자여야 해요."),
+        ("error", "같은 입력 기호가 두 번 이상 있어요."),
+        ("error", "시작 상태를 정해주세요."),
+        ("error", "종료 상태 'qx'가 상태 목록에 없어요."),
+        ("error", "δ(q0, c, y): 읽을 기호는 입력 기호나 λ여야 해요."),
+        ("error", "δ(q0, c, y): 스택 맨 위 'y'가 스택 기호가 아니에요."),
+        ("error", "δ(q0, c, y): 없는 상태 'q5'로 가요."),
+        ("error", "δ(q0, c, y): 넣을 문자열에 스택 기호가 아닌 글자(0)가 있어요."),
+        ("error", "2번째 전이: 다섯 칸(상태, 읽을 기호, 스택 맨 위, 다음 상태, 넣을 문자열)을 채워주세요."),
+        ("error", "δ(q7, a, z): 없는 상태 'q7'에서 출발해요."),
+    ]
+    empty = NPDA.from_dict({"type": "npda", "states": [], "alphabet": ["a"], "start": "", "accept": [], "transitions": []})
+    assert [i.message for i in empty.validate()] == ["상태가 하나도 없어요.", "시작 상태를 정해주세요."]

@@ -211,6 +211,23 @@ def test_proof_for_a_less_b_uses_i_2():
     assert "a^{m+k}b^{m+1}" in proof.text
 
 
+@pytest.mark.parametrize("language, condition, template, smash", [
+    (ANBN, "a의 개수와 b의 개수가 같다", "a^m b^m", 0),
+    (A_LESS_B, "b의 개수가 a의 개수보다 많다", "a^m b^(m+1)", 2),
+])
+def test_proof_explains_how_i_was_chosen(language, condition, template, smash):
+    """증명문의 i는 경기에서 스매시한 i가 아니라, SMASH_VALUES를 차례로 시험해서 모든 m·모든 분할에 통하는 첫 값이다.
+    경기에서 i = 2로 이겨도 증명문은 i = 0일 수 있어서, 증명문 끝에 i를 어떻게 골랐는지 밝힌다."""
+    proof = build_proof(language, condition, template, [3, 4, 5, 6, 7])
+    assert proof.smash == smash
+    tried = ", ".join(map(str, SMASH_VALUES))
+    note = (f"*i 고르기: 증명문은 경기 기록에서 리시브(w)만 가져와요. i는 경기에서 스매시한 값과 상관없이 i = {tried}를 "
+            f"차례로 시험해서, 확인한 모든 m과 모든 분할에서 L 밖으로 보내는 첫 값(i = {smash})을 골랐어요.*")
+    paragraphs = proof.text.split("\n\n")
+    assert note in paragraphs
+    assert paragraphs.index(note) == paragraphs.index(next(t for t in paragraphs if "$\\blacksquare$" in t)) + 1
+
+
 def test_proof_keeps_multiplication_in_exponent():
     # 2*(m+1)을 '2(m+1)'처럼 곱셈 없이 이어 쓰지 않고 정리된 일차식으로 쓴다
     lang = BlockLanguage(["a", "b"], "n1 == 2 * n0")

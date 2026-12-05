@@ -1,10 +1,11 @@
 """화면(app.py)과 엔진 사이의 창구.
 
 화면은 이 모듈만 쓰고, 모든 입력과 출력은 JSON으로 바꿀 수 있는 값(dict, list, str, int, bool, None)이다.
-엔진 객체(DFA, NFA)와 결과 dataclass는 이 모듈 밖으로 나가지 않는다.
+엔진 객체(DFA, NFA, NPDA, 튜링 머신)와 결과 dataclass는 이 모듈 밖으로 나가지 않는다.
 그래서 엔진 내부 구조를 바꿔도 여기서 돌려주는 형식만 지키면 화면은 고치지 않아도 된다.
 
-기계(machine)는 엔진 문서에 적힌 오토마타 JSON 형식이다. "type"이 "nfa"면 NFA, 없거나 "dfa"면 DFA로 본다.
+기계(machine)는 엔진 문서에 적힌 오토마타 JSON 형식이다. "type"이 "nfa"면 NFA, "npda"면 NPDA, "tm"이면 튜링 머신,
+없거나 "dfa"면 DFA로 본다.
 """
 
 from __future__ import annotations
@@ -31,12 +32,10 @@ from .engine import (
     minimal_state_count,
 )
 from .engine.tm import MAX_TM_WORD_LENGTH, TM_CHECK_STEPS
-from .engine.npda import MAX_NPDA_WORD_LENGTH, MAX_STACK_EXTRA, NPDA_CHECK_CONFIGS, STACK_PER_SYMBOL
+from .engine.npda import MAX_NPDA_WORD_LENGTH, MAX_STACK_EXTRA, NPDA_CHECK_CONFIGS, STACK_PER_SYMBOL, max_stack_height
 from .engine.pumping import (
     analyze_splits,
-    best_receives,
     build_proof,
-    choose_receive,
     computer_smash,
     pump,
     receive_scores,
@@ -83,6 +82,7 @@ __all__ = [
     "STACK_PER_SYMBOL",
     "NPDA_CHECK_CONFIGS",
     "MAX_NPDA_WORD_LENGTH",
+    "npda_stack_limit",
     "parse_npda_row",
     "MAX_DFA_STATES",
     "list_stages",
@@ -180,7 +180,7 @@ def run(machine: dict, word: str) -> dict:
         NFA: 글자를 하나씩 읽을 때마다의 활성 상태 목록 (정렬됨). 빈 목록은 ∅이다.
     {"type": "tm", "accepted": bool, "outcome": "accept" | "halt" | "limit", "steps": int,
      "trace": ["[q0] aabb", "x [q1] abb", ...], "truncated": bool}
-        튜링 기계: 순간 표현 목록 (헤드는 [상태] 바로 뒤 글자 위). 앞쪽 200개까지만 담고, 넘으면 truncated가 True다.
+        튜링 머신: 순간 표현 목록 (헤드는 [상태] 바로 뒤 글자 위). 앞쪽 200개까지만 담고, 넘으면 truncated가 True다.
         MAX_TM_STEPS번 안에 멈추지 않으면 outcome이 "limit"이다. 빈 문자열은 실행은 하지만 교재 정의처럼 받아들이지 않는다.
         입력이 MAX_TM_WORD_LENGTH글자보다 길면 ValueError를 낸다 (화면이 먼저 확인한다).
     {"type": "npda", "accepted": bool, "outcome": "accept" | "reject" | "limit", "explored": int, "cut": bool,
@@ -199,7 +199,7 @@ def run(machine: dict, word: str) -> dict:
                 "cut": result.cut, "trace": [list(conf) for conf in result.path]}
     if isinstance(automaton, TM):
         if len(word) > MAX_TM_WORD_LENGTH:
-            raise ValueError(f"튜링 기계는 {MAX_TM_WORD_LENGTH}글자까지만 실행해요 (입력 {len(word)}글자).")
+            raise ValueError(f"튜링 머신은 {MAX_TM_WORD_LENGTH}글자까지만 실행해요 (입력 {len(word)}글자).")
         result = automaton.run(word)
         return {"type": "tm", "accepted": result.accepted and word != "", "outcome": result.outcome,
                 "steps": result.steps, "trace": result.configurations, "truncated": result.truncated}
@@ -213,6 +213,14 @@ def run(machine: dict, word: str) -> dict:
     return {"type": "dfa", "accepted": result.accepted, "trace": list(result.path)}
 
 
+def npda_stack_limit(word: str) -> int:
+    """NPDA가 이 입력을 판정할 때 살펴보는 스택 높이의 상한 (입력 길이 × STACK_PER_SYMBOL + MAX_STACK_EXTRA).
+
+    이보다 높아지는 갈래는 버린다 (run의 "cut", grade의 "stack_cut"). 화면의 안내 숫자도 이 값을 쓴다.
+    """
+    return max_stack_height(word)
+
+
 def grade(stage_id: str, machine: dict) -> dict:
     """정답 기계와 비교한 채점 결과. 호출 전에 is_valid(machine)를 확인할 것.
 
@@ -220,14 +228,17 @@ def grade(stage_id: str, machine: dict) -> dict:
      "used_states": int | None, "optimal_states": int | None, "too_large": bool}
 
     too_large가 True면 NFA를 DFA로 바꾸다가 상태가 MAX_DFA_STATES개를 넘어서 채점하지 못한 것이다.
-    튜링 기계는 "checked_length"(확인한 문자열 길이의 상한)와 "not_halting"(반례에서 단계 상한 안에 멈추지 않음)도 담는다.
-    NPDA·튜링 기계는 오류가 있는 기계를 넘기면 채점하지 않고 ValueError를 낸다 (유한 확인 결과가 틀릴 수 있어서).
+    튜링 머신과 NPDA는 "checked_length"(확인한 문자열 길이의 상한)도 담는다. 그 밖에
+    튜링 머신은 "not_halting"(반례에서 TM_CHECK_STEPS번 안에 멈추지 않음),
+    NPDA는 "search_limit"(반례에서 순간 표현을 NPDA_CHECK_CONFIGS개 살펴봐도 판정이 끝나지 않음)과
+    "stack_cut"(받아들여야 할 반례를 거부했는데, 스택 높이 상한으로 버린 갈래가 있었음)을 담는다.
+    NPDA·튜링 머신은 오류가 있는 기계를 넘기면 채점하지 않고 ValueError를 낸다 (유한 확인 결과가 틀릴 수 있어서).
     """
     return asdict(_grade(_find_stage(stage_id), automaton_from_dict(machine)))
 
 
 def parse_tm_cell(text) -> dict:
-    """튜링 기계 전이표의 칸 하나 '다음 상태, 쓸 기호, L 또는 R'을 읽는다.
+    """튜링 머신 전이표의 칸 하나 '다음 상태, 쓸 기호, L 또는 R'을 읽는다.
 
     {"ok": True, "move": [상태, 기호, "L" | "R"] 또는 None(빈칸)} / {"ok": False, "error": str}
     쓸 기호에 빈칸을 쓰려면 □를 적는다. 키보드로 적기 쉽게 _(BLANK_ALIAS)를 적어도 □로 바꾼다. 이동은 소문자로 적어도 된다.
@@ -512,12 +523,11 @@ def diagram(machine: dict, counterexample: str | None = None, theme: str | None 
     counterexample을 주면 DFA는 그 문자열을 실행한 경로를, NFA는 끝까지 읽은 뒤 남은 상태를 강조한다.
     강조는 실행할 수 있는(error가 없는) 설계에서만 한다.
     theme은 화면 테마("light" 또는 "dark")로, 글자와 화살표 색을 맞춘다.
-    그 밖의 값(None 포함)은 두 테마 모두에서 보이는 회색으로 그린다.
+    그 밖의 값(None 포함)은 두 테마 모두에서 보이는 회색으로 그린다 (값 확인은 diagram.to_dot이 한다).
     """
-    theme = theme if theme in ("light", "dark") else None
     automaton = automaton_from_dict(machine)
     if counterexample is None or not automaton.is_valid() or isinstance(automaton, (TM, NPDA)):
-        return to_dot(automaton, theme=theme)  # NPDA와 튜링 기계는 반례 경로를 강조하지 않는다 (실행 과정은 순간 표현으로 보여준다)
+        return to_dot(automaton, theme=theme)  # NPDA와 튜링 머신은 반례 경로를 강조하지 않는다 (실행 과정은 순간 표현으로 보여준다)
     result = automaton.run(counterexample)
     if isinstance(automaton, NFA):
         return to_dot(automaton, highlight_states=result.steps[-1], theme=theme)
@@ -569,41 +579,7 @@ def list_pumping_stages(chapter: str = "pumping") -> list[dict]:
     ]
 
 
-def pumping_receive(stage_id: str, template: str, m: int) -> dict:
-    """리시브(w 템플릿)를 m에 대해 펼치고 규칙을 확인한다.
-
-    {"ok": True, "word": "aaabbb", "error": None, "kind": None}
-    {"ok": False, "word": str | None, "error": "화면에 보여줄 이유",
-     "kind": "bad_m" | "parse" | "too_long" | "too_short" | "not_in_language"}
-
-    w가 max_receive_length(m)보다 길면 펌핑한 문자열이 판정 상한을 넘을 수 있어서 too_long으로 돌려보낸다.
-    길이는 문자열을 만들기 전에 계산한다. 정규·문맥자유 두 장에서 같이 쓴다
-    (문맥자유 분할도 |vy| ≤ m이라 펌핑한 문자열의 길이가 같은 범위 안에 있다).
-    """
-    stage = _find_pumping_stage(stage_id)
-    # 문맥자유 스테이지는 수비(cfl_defend)와 같은 m 상한을 쓴다. 리시브만 통과하고 수비에서 거부되는 m이 없게 하기 위해서다.
-    error = _cfl_m_error(m, stage) if stage.chapter == "cfl_pumping" else _m_error(m)
-    if error:
-        return {"ok": False, "word": None, "error": error, "kind": "bad_m"}
-    if not isinstance(template, str):
-        return {"ok": False, "word": None, "error": "w는 문자열로 적어주세요.", "kind": "parse"}
-    try:
-        word = expand_template(parse_template(template, stage.language.alphabet), m,
-                               max_length=max_receive_length(m))
-    except WordTooLongError as e:
-        return {"ok": False, "word": None, "error": str(e), "kind": "too_long"}
-    except TemplateError as e:
-        return {"ok": False, "word": None, "error": str(e), "kind": "parse"}
-    if len(word) < m:
-        return {"ok": False, "word": word, "kind": "too_short",
-                "error": f"w의 길이({len(word)})가 m({m})보다 짧아요. 펌핑 보조정리는 |w| ≥ m인 w에만 적용돼요."}
-    if not stage.language.contains(word):
-        return {"ok": False, "word": word, "kind": "not_in_language",
-                "error": "w가 L에 속하지 않아요. 리시브는 L 안의 문자열로 해야 해요."}
-    return {"ok": True, "word": word, "error": None, "kind": None}
-
-
-# ---------- 입력 확인 ----------
+# ---------- 펌핑 게임: 입력 확인 (두 게임 공용) ----------
 #
 # 펌핑 api는 받은 값을 스스로 확인하고, 문제가 있으면 예외 대신 {"ok": False, "error": ...}를 돌려준다.
 # 화면이 확인을 빠뜨려도 앱이 멈추지 않게 하기 위해서다. (스테이지 id가 없는 경우만 KeyError를 낸다.)
@@ -611,10 +587,27 @@ def pumping_receive(stage_id: str, template: str, m: int) -> dict:
 MAX_PUMPING_LENGTH = 20  # api가 받는 m의 상한. 리시브 길이 상한(200 - 4m)이 충분히 남도록 정했다.
 
 
+def _m_out_of_range(m, high: int) -> bool:
+    """m이 1 ~ high의 정수가 아닌지. True·False는 정수로 보지 않는다."""
+    return not isinstance(m, int) or isinstance(m, bool) or not 1 <= m <= high
+
+
 def _m_error(m) -> str | None:
-    if not isinstance(m, int) or isinstance(m, bool) or not 1 <= m <= MAX_PUMPING_LENGTH:
+    if _m_out_of_range(m, MAX_PUMPING_LENGTH):
         return f"m은 1부터 {MAX_PUMPING_LENGTH}까지의 정수여야 해요."
     return None
+
+
+def _smash_i_error(i) -> str | None:
+    """스매시의 i는 SMASH_VALUES 안의 정수만 받는다. True(== 1)나 2.0 같은 값이 들어오지 않도록 타입을 먼저 확인한다."""
+    if type(i) is not int or i not in SMASH_VALUES:
+        return f"i는 {', '.join(map(str, SMASH_VALUES))} 중에서 골라야 해요."
+    return None
+
+
+def _rng(seed: int | None) -> random.Random | None:
+    """컴퓨터의 스매시에 넘길 난수 생성기. seed가 없으면 None이고, 엔진은 통하는 i 중 가장 작은 값을 고른다."""
+    return random.Random(seed) if seed is not None else None
 
 
 def _word_error(stage: PumpingStage, word, m: int) -> str | None:
@@ -642,6 +635,43 @@ def _split_check(word: str, m: int, start, end) -> str | None:
 
 def _split_dict(word: str, start: int, end: int) -> dict:
     return {"start": start, "end": end, "x": word[:start], "y": word[start:end], "z": word[end:]}
+
+
+# ---------- 펌핑 게임: 깨는 쪽 (리시브와 실수 확률은 문맥자유 게임도 쓴다) ----------
+
+
+def pumping_receive(stage_id: str, template: str, m: int) -> dict:
+    """리시브(w 템플릿)를 m에 대해 펼치고 규칙을 확인한다.
+
+    {"ok": True, "word": "aaabbb", "error": None, "kind": None}
+    {"ok": False, "word": str | None, "error": "화면에 보여줄 이유",
+     "kind": "bad_m" | "parse" | "too_long" | "too_short" | "not_in_language"}
+
+    w가 max_receive_length(m)보다 길면 펌핑한 문자열이 판정 상한을 넘을 수 있어서 too_long으로 돌려보낸다.
+    길이는 문자열을 만들기 전에 계산한다. 정규·문맥자유 두 장에서 같이 쓴다
+    (문맥자유 분할도 |vy| ≤ m이라 펌핑한 문자열의 길이가 같은 범위 안에 있다).
+    """
+    stage = _find_pumping_stage(stage_id)
+    # 문맥자유 스테이지는 수비(cfl_defend)와 같은 m 상한을 쓴다. 리시브만 통과하고 수비에서 거부되는 m이 없게 하기 위해서다.
+    error = _cfl_m_error(m, stage) if stage.chapter == "cfl_pumping" else _m_error(m)
+    if error:
+        return {"ok": False, "word": None, "error": error, "kind": "bad_m"}
+    if not isinstance(template, str):
+        return {"ok": False, "word": None, "error": "w는 문자열로 적어주세요.", "kind": "parse"}
+    try:
+        word = expand_template(parse_template(template, stage.language.alphabet), m,
+                               max_length=max_receive_length(m))
+    except WordTooLongError as e:
+        return {"ok": False, "word": None, "error": str(e), "kind": "too_long"}
+    except TemplateError as e:
+        return {"ok": False, "word": None, "error": str(e), "kind": "parse"}
+    if len(word) < m:
+        return {"ok": False, "word": word, "kind": "too_short",
+                "error": f"w의 길이({len(word)})가 m({m})보다 짧아요. Pumping Lemma는 |w| ≥ m인 w에만 적용돼요."}
+    if not stage.language.contains(word):
+        return {"ok": False, "word": word, "kind": "not_in_language",
+                "error": "w가 L에 속하지 않아요. 리시브는 L 안의 문자열로 해야 해요."}
+    return {"ok": True, "word": word, "error": None, "kind": None}
 
 
 def pumping_mistake_rate(point: int) -> float:
@@ -675,10 +705,7 @@ def pumping_smash(stage_id: str, word: str, m: int, start: int, end: int, i: int
     i는 SMASH_VALUES 안에서만 고를 수 있다.
     """
     stage = _find_pumping_stage(stage_id, "pumping")
-    error = _word_error(stage, word, m) or _split_check(word, m, start, end)
-    # bool(True == 1)이나 1.0 같은 값이 i로 들어오지 않도록 정수 타입을 먼저 확인한다.
-    if error is None and (type(i) is not int or i not in SMASH_VALUES):
-        error = f"i는 {', '.join(map(str, SMASH_VALUES))} 중에서 골라야 해요."
+    error = _word_error(stage, word, m) or _split_check(word, m, start, end) or _smash_i_error(i)
     if error:
         return {"ok": False, "error": error, "pumped": None, "in_language": None}
     pumped = pump(word, start, end, i)
@@ -722,7 +749,7 @@ def pumping_proof(stage_id: str, template: str) -> dict:
 
 def _serve_error(m, stage: PumpingStage) -> str | None:
     """막는 쪽 서브(m) 확인. 스테이지의 max_serve까지 고를 수 있다."""
-    if not isinstance(m, int) or isinstance(m, bool) or not 1 <= m <= stage.max_serve:
+    if _m_out_of_range(m, stage.max_serve):
         return f"m은 1부터 {stage.max_serve}까지 고를 수 있어요."
     return None
 
@@ -747,9 +774,7 @@ def pumping_computer_receive(stage_id: str, m: int, point: int = 0, seed: int | 
     stage = _find_pumping_stage(stage_id, "pumping")
     if error := _serve_error(m, stage):
         return {"ok": False, "word": None, "mode": None, "error": error}
-    choice = choose_receive(
-        stage.language, m, random.Random(seed), pumping_mistake_rate(point), scores=_receive_scores(stage_id, m)
-    )
+    choice = pick_receive(_receive_scores(stage_id, m), random.Random(seed), pumping_mistake_rate(point))
     if choice is None:
         return {"ok": False, "word": None, "mode": None, "error": f"m = {m}일 때 고를 수 있는 w가 없어요."}
     return {"ok": True, "word": choice.word, "mode": choice.mode, "error": None}
@@ -768,7 +793,7 @@ def pumping_computer_smash(stage_id: str, word: str, m: int, start: int, end: in
     error = _serve_error(m, stage) or _word_error(stage, word, m) or _split_check(word, m, start, end)
     if error:
         return {"ok": False, "error": error, "i": None, "pumped": None, "in_language": None}
-    i = computer_smash(stage.language, word, start, end, random.Random(seed) if seed is not None else None)
+    i = computer_smash(stage.language, word, start, end, _rng(seed))
     if i is None:
         return {"ok": True, "error": None, "i": None, "pumped": None, "in_language": True}
     return {"ok": True, "error": None, "i": i, "pumped": pump(word, start, end, i), "in_language": False}
@@ -784,7 +809,7 @@ def pumping_best_receive(stage_id: str, m: int) -> dict:
     stage = _find_pumping_stage(stage_id, "pumping")
     if error := _serve_error(m, stage):
         return {"ok": False, "error": error, "winning_words": [], "winning_count": 0, "total": 0}
-    winning, total = best_receives(stage.language, m, scores=_receive_scores(stage_id, m))
+    winning, total = winning_receives(_receive_scores(stage_id, m))
     return {"ok": True, "error": None, "winning_words": winning[:3], "winning_count": len(winning), "total": total}
 
 
@@ -828,7 +853,7 @@ def cfl_max_m(stage: PumpingStage) -> int:
 
 
 def _cfl_m_error(m, stage: PumpingStage) -> str | None:
-    if not isinstance(m, int) or isinstance(m, bool) or not 1 <= m <= cfl_max_m(stage):
+    if _m_out_of_range(m, cfl_max_m(stage)):
         return f"m은 1부터 {cfl_max_m(stage)}까지의 정수여야 해요."
     return None
 
@@ -869,9 +894,7 @@ def cfl_smash(stage_id: str, word: str, m: int, cuts, i: int) -> dict:
     {"ok": False, "error": "이유", "pumped": None, "in_language": None}
     """
     stage = _find_pumping_stage(stage_id, "cfl_pumping")
-    error = _cfl_m_error(m, stage) or _word_error(stage, word, m) or cfl_split_error(word, m, cuts)
-    if error is None and (type(i) is not int or i not in SMASH_VALUES):
-        error = f"i는 {', '.join(map(str, SMASH_VALUES))} 중에서 골라야 해요."
+    error = _cfl_m_error(m, stage) or _word_error(stage, word, m) or cfl_split_error(word, m, cuts) or _smash_i_error(i)
     if error:
         return {"ok": False, "error": error, "pumped": None, "in_language": None}
     pumped = cfl_pump(word, tuple(cuts), i)
@@ -1010,7 +1033,7 @@ def cfl_computer_smash(stage_id: str, word: str, m: int, cuts, seed: int | None 
     error = _serve_error(m, stage) or _word_error(stage, word, m) or cfl_split_error(word, m, cuts)
     if error:
         return {"ok": False, "error": error, "i": None, "pumped": None, "in_language": None}
-    i = cfl_computer_smash_engine(stage.language, word, tuple(cuts), random.Random(seed) if seed is not None else None)
+    i = cfl_computer_smash_engine(stage.language, word, tuple(cuts), _rng(seed))
     if i is None:
         return {"ok": True, "error": None, "i": None, "pumped": None, "in_language": True}
     return {"ok": True, "error": None, "i": i, "pumped": cfl_pump(word, tuple(cuts), i), "in_language": False}

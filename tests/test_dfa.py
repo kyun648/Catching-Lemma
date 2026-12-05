@@ -133,3 +133,31 @@ def test_minimal_merges_equivalent_states():
 def test_round_trip_dict():
     dfa = even_a()
     assert DFA.from_dict(dfa.to_dict()).to_dict() == dfa.to_dict()
+
+
+def issues(machine: DFA) -> list[tuple[str, str]]:
+    return [(i.level, i.message) for i in machine.validate()]
+
+
+def test_validate_messages_and_order():
+    """설계 문제는 정해진 순서와 문구로 나온다 (상태 → 입력 기호 → 시작·종료 상태 → 전이표).
+
+    DFA는 상태 이름의 쉼표·중괄호를 막지 않는다 (부분집합 구성으로 이름을 만들지 않아서).
+    """
+    bad = DFA.from_dict({"states": ["q0", "q0", "q,1", "{q2}"], "alphabet": ["a", "bb"], "start": "qx",
+                         "accept": ["q9", "q0"], "transitions": {"q7": {"a": "q0"}, "q0": {"c": "q8", "a": "q0"}}})
+    assert issues(bad) == [
+        ("error", "같은 이름의 상태가 두 번 이상 있어요."),
+        ("error", "입력 기호 'bb'는 한 글자여야 해요."),
+        ("error", "시작 상태를 정해주세요."),
+        ("error", "종료 상태 'q9'가 상태 목록에 없어요."),
+        ("error", "전이표에 없는 상태 'q7'가 있어요."),
+        ("error", "q0에서 알파벳에 없는 기호 'c'를 쓰고 있어요."),
+        ("error", "q0 --c--> 'q8': 없는 상태로 가요."),
+    ]
+    empty = DFA.from_dict({"states": [], "alphabet": ["a"], "start": "", "accept": [], "transitions": {}})
+    assert issues(empty) == [("error", "상태가 하나도 없어요."), ("error", "시작 상태를 정해주세요.")]
+    partial = DFA.from_dict({"states": ["q0", "q1"], "alphabet": ["a", "b"], "start": "q0", "accept": ["q1"],
+                             "transitions": {"q0": {"a": "q1"}}})
+    assert issues(partial) == [("warning", f"{s}에서 '{c}'를 읽을 때의 전이가 없어요. 이 경우는 거부로 처리해요.")
+                               for s, c in [("q0", "b"), ("q1", "a"), ("q1", "b")]]

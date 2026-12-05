@@ -1,6 +1,6 @@
-"""NPDA·튜링 기계 채점(유한 확인)에서 확인할 문자열 만들기.
+"""NPDA·튜링 머신 채점(유한 확인)에서 확인할 문자열 만들기.
 
-두 NPDA나 두 튜링 기계가 같은 언어를 받아들이는지는 판정할 수 없는 문제라서, 짧은 문자열을 모두 정답 기계와 비교한다.
+두 NPDA나 두 튜링 머신이 같은 언어를 받아들이는지는 판정할 수 없는 문제라서, 짧은 문자열을 모두 정답 기계와 비교한다.
 확인하는 문자열은 두 기계의 알파벳을 합친 것으로 만든다 (DFA·NFA 채점이 두 알파벳을 합쳐서 비교하는 것과 같은 이유).
 제출한 기계에만 있는 글자가 섞인 문자열도 확인해야, 그런 글자를 받아들이는 기계를 정답으로 잘못 처리하지 않는다.
 
@@ -21,7 +21,7 @@ def check_words(stage_alphabet: Sequence[str], other_alphabet: Sequence[str], le
     """확인할 문자열을 짧은 순으로 내놓는다.
 
     length_for(기호 수)는 그 기호 수일 때 확인할 최대 길이다 (문자열 수 상한 안에 전부 드는 길이).
-    include_empty가 참이면 빈 문자열부터 시작한다 (NPDA). 튜링 기계는 교재 정의처럼 빈 문자열을 뺀다.
+    include_empty가 참이면 빈 문자열부터 시작한다 (NPDA). 튜링 머신은 교재 정의처럼 빈 문자열을 뺀다.
     """
     stage = sorted(set(stage_alphabet))
     union = sorted(set(stage_alphabet) | set(other_alphabet))

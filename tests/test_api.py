@@ -111,7 +111,7 @@ def test_grade_correct_and_wrong():
     assert right == {"correct": True, "counterexample": None, "expected": None,
                      "used_states": 3, "optimal_states": 4, "too_large": False,
                      "checked_length": None, "not_halting": False,
-                     "search_limit": False, "stack_cut": False}  # 뒤의 네 값은 튜링 기계·NPDA 채점에서만 쓴다
+                     "search_limit": False, "stack_cut": False}  # 뒤의 네 값은 튜링 머신·NPDA 채점에서만 쓴다
 
 
 def test_grade_unknown_stage():
@@ -245,7 +245,6 @@ def test_pumping_unknown_stage():
         api.pumping_receive("없는-스테이지", "a^m", 3)
 
 
-
 # ---------- 펌핑 게임: 막는 쪽 ----------
 
 
@@ -290,7 +289,6 @@ def test_pumping_best_receive_and_reveal():
     assert roundtrips_as_json(regular)
     assert api.pumping_reveal("pump-01") == {"regular": False}
     assert api.pumping_reveal("pump-03") == {"regular": True}
-
 
 
 # ---------- 펌핑 api 입력 확인: 잘못된 입력에도 예외 대신 ok=False ----------
@@ -683,7 +681,7 @@ def test_game_record_regular_break_win_has_proof():
     assert "pump-01" in record and "나 3 : 0 Lemma (이김)" in record
     assert "정규 언어가 아니에요" in record
     assert "| 1 | 3 | aaabbb | λ | a |" in record  # 빈 x는 λ로
-    assert "## 경기 기록지 → 증명문" in record and "펌핑 보조정리에 모순" in record
+    assert "## 경기 기록지 → 증명문" in record and "Pumping Lemma에 모순" in record
 
 
 def test_game_record_cfl_break_win_has_case_table_and_reason_when_unavailable():
@@ -706,7 +704,7 @@ def test_game_record_escapes_table_cells():
     assert "a\\|b" in record and "x y" in record
 
 
-# ---------- 튜링 기계 ----------
+# ---------- 튜링 머신 ----------
 
 
 def test_parse_tm_cell():
@@ -752,7 +750,7 @@ def test_grade_turing_machine_stage():
 def test_turing_machine_diagram_labels():
     dot = api.diagram(TM_ONLY_A, counterexample="ab")
     assert '[label="a ; a, R"]' in dot and f'[label="{api.BLANK} ; {api.BLANK}, R"]' in dot
-    assert "penwidth" not in dot  # 튜링 기계는 반례 경로를 강조하지 않는다
+    assert "penwidth" not in dot  # 튜링 머신은 반례 경로를 강조하지 않는다
 
 
 def test_turing_machine_stage_list_hides_reference():
@@ -827,3 +825,99 @@ def test_npda_diagram_uses_textbook_labels():
     dot = api.diagram(NPDA_ANBN, counterexample="ab")
     assert '"q0" -> "q1" [label="b, 1, λ"]' in dot
     assert '"q0" -> "q0" [label="a, 1, 11\\na, z, 1z"]' in dot
+
+
+# ---------- 펌핑 api 입력 확인 문구 (m과 i의 범위) ----------
+
+BAD_M_VALUES = [0, 21, True, "3", 9]
+
+
+@pytest.mark.parametrize("m", BAD_M_VALUES)
+def test_bad_m_messages_per_function(m):
+    """함수마다 받는 m의 범위와 문구: 정규 리시브·수비 1~20, 문맥자유 1~cfl_max_m(8), 막는 쪽 서브 1~max_serve(8)."""
+    regular = None if m == 9 else "m은 1부터 20까지의 정수여야 해요."
+    assert api.pumping_receive("pump-01", "a^m b^m", m)["error"] == regular
+    assert api.pumping_receive("cfl-01", "a^m b^m c^m", m)["error"] == "m은 1부터 8까지의 정수여야 해요."
+    assert api.cfl_defend("cfl-01", "aaabbbccc", m)["error"] == "m은 1부터 8까지의 정수여야 해요."
+    assert api.pumping_computer_receive("pump-01", m)["error"] == "m은 1부터 8까지 고를 수 있어요."
+    assert api.cfl_computer_receive("cfl-01", m)["error"] == "m은 1부터 8까지 고를 수 있어요."
+    assert api.pumping_best_receive("pump-01", m)["error"] == "m은 1부터 8까지 고를 수 있어요."
+    assert api.cfl_best_receive("cfl-01", m)["error"] == "m은 1부터 8까지 고를 수 있어요."
+    if m != 9:
+        assert api.pumping_defend("pump-01", "aaabbb", m)["error"] == "m은 1부터 20까지의 정수여야 해요."
+
+
+@pytest.mark.parametrize("i", [1, True, 2.0, 6, "2"])
+def test_bad_smash_i_message(i):
+    expected = "i는 0, 2, 3, 4, 5 중에서 골라야 해요."
+    rejected = {"ok": False, "error": expected, "pumped": None, "in_language": None}
+    assert api.pumping_smash("pump-01", "aaabbb", 3, 0, 1, i) == rejected
+    assert api.cfl_smash("cfl-01", "aaabbbccc", 3, [0, 1, 1, 2], i) == rejected
+
+
+def test_computer_smash_seed_picks_like_the_engine():
+    """seed를 주면 엔진에 random.Random(seed)를 넘긴 것과 같고, seed가 없으면 통하는 i 중 가장 작은 값이다."""
+    import random
+
+    from catching_lemma.engine.cfl_pumping import cfl_computer_smash
+    from catching_lemma.engine.pumping import computer_smash
+    from catching_lemma.stages import load_pumping_stages
+
+    lang = next(s for s in load_pumping_stages("pumping") if s.id == "pump-01").language
+    cfl_lang = next(s for s in load_pumping_stages("cfl_pumping") if s.id == "cfl-01").language
+    word, cfl_word, cuts = "aaaabbbb", "aaaabbbbcccc", [0, 1, 1, 2]
+    for seed in [None, 0, 1, 7, 12345]:
+        rng = None if seed is None else random.Random(seed)
+        i = computer_smash(lang, word, 0, 1, rng)
+        assert api.pumping_computer_smash("pump-01", word, 4, 0, 1, seed=seed)["i"] == i
+        rng = None if seed is None else random.Random(seed)
+        i = cfl_computer_smash(cfl_lang, cfl_word, tuple(cuts), rng)
+        assert api.cfl_computer_smash("cfl-01", cfl_word, 4, cuts, seed=seed)["i"] == i
+    assert api.pumping_computer_smash("pump-01", word, 4, 0, 1)["i"] == 0  # i = 0, 2, 3, 4, 5 모두 통하면 가장 작은 0
+
+
+# ---------- 막는 쪽 리시브: 정규·문맥자유 게임이 같은 방식으로 고른다 ----------
+
+
+@pytest.mark.parametrize("stage_id", ["pump-01", "pump-03", "pump-05"])
+def test_regular_computer_receive_matches_engine(stage_id):
+    """정규 게임의 컴퓨터 리시브와 최선 리시브 목록이 엔진 계산(점수 → 선택, 후보마다 바로 확인)과 같다."""
+    import random
+
+    from catching_lemma.engine.pumping import best_receives, receive_scores
+    from catching_lemma.engine.pumping_common import mistake_rate, pick_receive
+    from catching_lemma.stages import load_pumping_stages
+
+    lang = next(s for s in load_pumping_stages("pumping") if s.id == stage_id).language
+    for m in (2, 4):
+        for point in (0, 1, 2):
+            for seed in (0, 3, 99):
+                choice = pick_receive(receive_scores(lang, m), random.Random(seed), mistake_rate(point))
+                got = api.pumping_computer_receive(stage_id, m, point=point, seed=seed)
+                assert (got["word"], got["mode"]) == (choice.word, choice.mode)
+        winning, total = best_receives(lang, m)  # 점수 없이 후보마다 확인하는 길
+        best = api.pumping_best_receive(stage_id, m)
+        assert (best["winning_words"], best["winning_count"], best["total"]) == (winning[:3], len(winning), total)
+
+
+def test_diagram_engine_handles_any_theme_value():
+    """api.diagram이 받는 테마 값은 그대로 그림 엔진까지 가도 같은 색이 된다 (테마 값은 한 곳에서 확인한다)."""
+    from catching_lemma.diagram import FOREGROUND
+    from catching_lemma.engine import automaton_from_dict
+
+    for theme in ["light", "dark", None, "sepia", ""]:
+        assert api.diagram(DFA_WRONG, theme=theme) == api.diagram(DFA_WRONG, theme=theme if theme in ("light", "dark") else None)
+    dot = api.diagram(DFA_WRONG, theme=None)
+    assert f'fontcolor="{FOREGROUND[None]}"' in dot
+    assert automaton_from_dict(DFA_WRONG).is_valid()
+
+
+def test_to_dot_checks_theme_value_itself():
+    """테마 값은 그림 엔진(to_dot)이 확인한다: 화면이나 api를 거치지 않고 불러도 모르는 값은 회색이다."""
+    from catching_lemma.diagram import FOREGROUND, to_dot
+    from catching_lemma.engine import automaton_from_dict
+
+    machine = automaton_from_dict(DFA_WRONG)
+    for theme, color in [("light", FOREGROUND["light"]), ("dark", FOREGROUND["dark"]), (None, FOREGROUND[None]),
+                         ("sepia", FOREGROUND[None]), (["dark"], FOREGROUND[None])]:
+        assert f'fontcolor="{color}"' in to_dot(machine, theme=theme), theme

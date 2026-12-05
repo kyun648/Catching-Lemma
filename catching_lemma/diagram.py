@@ -1,4 +1,4 @@
-"""DFA·NFA·튜링 기계를 Graphviz DOT 문자열로 바꾼다. Streamlit의 st.graphviz_chart가 브라우저에서 그려준다."""
+"""DFA·NFA·NPDA·튜링 머신을 Graphviz DOT 문자열로 바꾼다. Streamlit의 st.graphviz_chart가 브라우저에서 그려준다."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ HIGHLIGHT = "#D85A30"
 # 글자·테두리·화살표 색. 배경은 투명하므로 화면 테마에 맞춘다.
 # 테마를 모를 때(None)는 밝은 테마와 어두운 테마 모두에서 보이는 회색을 쓴다 (탁구대 그림과 같은 색).
 FOREGROUND = {"light": "#31333F", "dark": "#E6E6E6", None: "#888780"}
+THEMES = ("light", "dark")
 
 
 def _quote(text: str) -> str:
@@ -22,7 +23,7 @@ def _quote(text: str) -> str:
 def _edges(automaton: DFA | NFA | NPDA | TM):
     """(출발, 라벨, 도착) 목록. DFA는 도착이 하나, NFA는 목록이다.
 
-    튜링 기계는 교재처럼 '읽은 기호 ; 쓸 기호, 이동'을 라벨로 쓴다 (예: a ; x, R).
+    튜링 머신은 교재처럼 '읽은 기호 ; 쓸 기호, 이동'을 라벨로 쓴다 (예: a ; x, R).
     NPDA는 교재처럼 '읽을 기호, 스택 맨 위, 넣을 문자열'을 라벨로 쓴다 (예: a, 0, 10). 넣을 문자열이 비면 λ로 적는다.
     """
     if isinstance(automaton, NPDA):
@@ -54,8 +55,9 @@ def to_dot(
     highlight_path: DFA 반례를 실행했을 때 지나간 상태 목록. 해당 전이를 강조한다.
     highlight_states: NFA 반례를 끝까지 읽은 뒤 활성화된 상태들. 해당 상태를 칠한다.
     theme: 화면 테마("light" 또는 "dark"). 그 밖의 값이나 None이면 두 테마 모두에서 보이는 회색으로 그린다.
+    테마 값은 여기서만 확인한다 (화면과 api는 받은 값을 그대로 넘긴다). 목록처럼 해시할 수 없는 값도 회색이 된다.
     """
-    fg = FOREGROUND.get(theme, FOREGROUND[None])
+    fg = FOREGROUND[theme if theme in THEMES else None]
     highlighted_edges = set()
     if highlight_path:
         for src, dst in zip(highlight_path, highlight_path[1:]):
@@ -84,7 +86,7 @@ def to_dot(
             merged.setdefault((src, dst), []).append(sym)
 
     for (src, dst), syms in merged.items():
-        # λ는 맨 뒤에 표시. NPDA와 튜링 기계의 라벨은 길어서 한 줄에 하나씩 쓴다
+        # λ는 맨 뒤에 표시. NPDA와 튜링 머신의 라벨은 길어서 한 줄에 하나씩 쓴다
         separator = "\n" if isinstance(automaton, (TM, NPDA)) else ","
         label = separator.join(sorted(syms, key=lambda s: (s == LAMBDA, s)))
         style = f', color="{HIGHLIGHT}", penwidth=2' if (src, dst) in highlighted_edges else ""

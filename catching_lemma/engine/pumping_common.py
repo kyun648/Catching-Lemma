@@ -1,4 +1,4 @@
-"""펌핑 보조정리 게임의 공통 엔진: 정규 펌핑(pumping.py)과 문맥자유 펌핑(cfl_pumping.py)이 같이 쓰는 부품.
+"""Pumping Lemma 게임의 공통 엔진: 정규 펌핑(pumping.py)과 문맥자유 펌핑(cfl_pumping.py)이 같이 쓰는 부품.
 
 - 안전한 식 계산기(evaluate): 스테이지 JSON의 조건식과 플레이어가 적는 지수식을 eval 없이 계산한다.
 - 블록 언어(BlockLanguage): 블록 순서(예: a, b)와 블록 길이 n0, n1, ...에 대한 조건식으로
