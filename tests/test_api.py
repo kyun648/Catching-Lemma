@@ -73,6 +73,10 @@ def test_root_app_only_calls_package_main():
     imports = [(n.module, [a.name for a in n.names]) for n in tree.body if isinstance(n, ast.ImportFrom)]
     assert imports == [("catching_lemma.app", ["main"])]
     assert [type(n).__name__ for n in tree.body] == ["Expr", "ImportFrom", "If"]  # 문서 문자열, import, main() 부르기
+    guard = tree.body[2]
+    assert ast.unparse(guard.test) == "__name__ == '__main__'"
+    assert [ast.unparse(n) for n in guard.body] == ["main()"], "if 블록 안에는 main() 호출 하나만 둔다"
+    assert not guard.orelse
 
 
 # ---------- 출력 형식 ----------

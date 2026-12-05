@@ -112,7 +112,10 @@ def test_installed_entry_runs_the_same_screen():
         at = AppTest.from_file(path, default_timeout=60)
         at.run()
         assert not at.exception, at.exception
-        screens.append((at.sidebar.radio[0].options, [m.value for m in at.info]))
+        screens.append((
+            at.sidebar.radio[0].options,
+            [m.value for m in at.title], [m.value for m in at.caption], [m.value for m in at.markdown], [m.value for m in at.info],
+        ))
     assert screens[0] == screens[1]
 
 
@@ -325,6 +328,103 @@ def test_loaded_machine_fills_editor_and_grades_correct():
     assert at.text_input[0].value == "even, odd"
     button(at, "채점하기").click().run()
     assert any("정답이에요" in t for t in messages(at))
+
+
+def test_loaded_machine_without_start_leaves_start_empty():
+    """시작 상태가 비어 있는 파일을 불러오면 시작 상태를 고르지 않은 채로 두고 '시작 상태를 정해주세요'를 보여준다.
+
+    첫 상태를 대신 고르면, 그대로 저장했을 때 파일에 없던 시작 상태가 들어간다.
+    """
+    at = open_chapter("1. DFA")
+    at.sidebar.selectbox[0].set_value("dfa-02").run()
+    loaded = api.load_machine(api.machine_json({**EVEN_A, "start": ""}), "dfa", ["a", "b"])
+    assert loaded["ok"]
+    at.session_state["dfa-02-pending"] = loaded["machine"]
+    at.run()
+    assert not at.exception, at.exception
+    assert at.selectbox(key="dfa-02-start-2-1").value is None
+    assert any("시작 상태를 정해주세요" in t for t in messages(at))
+    at.selectbox(key="dfa-02-start-2-1").set_value("even").run()  # 사용자가 고르면 그 값을 쓴다
+    button(at, "채점하기").click().run()
+    assert any("정답이에요" in t for t in messages(at))
+
+
+def run_trace(at: AppTest, key: str, word: str) -> str:
+    """DFA·NFA 장의 '문자열 직접 실행해보기'에 word를 넣고 실행 과정 캡션을 돌려준다."""
+    at.text_input(key=f"{key}-try").set_value(word).run()
+    assert not at.exception, at.exception
+    return next(c.value for c in at.caption if c.value.startswith(("지나간 상태", "활성 상태")))
+
+
+def test_dfa_transitions_survive_changing_states():
+    """상태를 더하거나 빼도, 지금도 있는 상태의 전이는 남는다. 없어진 상태를 가리키던 칸만 비워진다.
+
+    상태 목록이 바뀌면 전이표 위젯은 새로 만들어지지만, 기억해 둔 칸('{key}-cells')으로 다시 채운다.
+    AppTest는 전이표를 편집할 수 없어서, 편집한 뒤에 기억되는 값을 넣어서 시험한다.
+    """
+    at = open_stage("1. DFA", "dfa-02")
+    at.session_state["dfa-02-cells"] = {("q0", "a"): "q1", ("q1", "a"): "q0", ("q0", "b"): "q0", ("q1", "b"): "q1"}
+    at.text_input[0].set_value("q0, q1, q2").run()  # 상태 하나 더하기
+    assert run_trace(at, "dfa-02", "ab") == "지나간 상태: q0 → q1 → q1"
+    at.text_input[0].set_value("q0, q2").run()  # q1 빼기: q1로 가던 칸은 비워진다
+    assert run_trace(at, "dfa-02", "ab") == "지나간 상태: q0 → (전이 없음)"
+    assert run_trace(at, "dfa-02", "b") == "지나간 상태: q0 → q0"
+
+
+def test_nfa_transitions_survive_changing_states():
+    """NFA 칸에 적은 도착 상태도 남고, 없어진 상태만 빠진다."""
+    at = open_stage("2. NFA", "nfa-01")
+    at.session_state["nfa-01-cells"] = {("q0", "a"): "q0, q1"}
+    at.text_input[0].set_value("q0, q1, q2").run()
+    assert run_trace(at, "nfa-01", "a") == "활성 상태: {q0} → {q0,q1}"
+    at.text_input[0].set_value("q0, q2").run()
+    assert run_trace(at, "nfa-01", "a") == "활성 상태: {q0} → {q0}"
+
+
+def test_tm_transitions_survive_adding_a_tape_symbol():
+    """튜링 머신에서 추가 테이프 기호를 적어도 이미 채운 칸이 남는다 (기호가 바뀌면 전이표가 새로 만들어진다)."""
+    at = open_stage("4. 튜링 머신", "tm-01")
+    at.session_state["tm-01-cells"] = {("q0", "a"): "q1, x, R"}
+    next(t for t in at.text_input if t.label.startswith("추가 테이프 기호")).set_value("x").run()
+    assert not at.exception, at.exception
+    next(t for t in at.text_input if t.label.startswith("입력 문자열")).set_value("a").run()
+    assert any("x [q1]" in c.value for c in at.code), [c.value for c in at.code]
+
+
+def test_practice_transitions_survive_changing_the_alphabet():
+    """자유 연습에서 알파벳을 바꿔도 남아 있는 기호의 칸은 그대로다."""
+    at = open_chapter("1. DFA")
+    at.sidebar.radio[1].set_value("자유 연습").run()
+    at.session_state["dfa-free-cells"] = {("q0", "a"): "q1", ("q0", "b"): "q0"}
+    at.text_input(key="dfa-free-alphabet").set_value("a, c").run()
+    assert not at.exception, at.exception
+    table = results_table(at).set_index("문자열")
+    assert table.loc["ab", "과정"] == "알파벳에 없는 글자: b"
+    at.text_area[0].set_value("a\nca").run()
+    table = results_table(at).set_index("문자열")
+    assert table.loc["a", "과정"] == "지나간 상태: q0 → q1"
+    assert table.loc["ca", "과정"] == "지나간 상태: q0 → (전이 없음)"  # b 칸은 사라지고 c 칸은 비어 있다
+
+
+def test_state_names_are_not_read_as_markdown_in_traces():
+    """상태 이름의 *, ` 같은 글자가 실행 과정 캡션과 자유 연습 표에서 서식으로 바뀌지 않게 이스케이프한다."""
+    at = open_stage("1. DFA", "dfa-02")
+    at.text_input[0].set_value("s*1, s*2").run()
+    assert run_trace(at, "dfa-02", "a") == "지나간 상태: s\\*1 → (전이 없음)"
+    at = open_chapter("2. NFA")
+    at.sidebar.radio[1].set_value("자유 연습").run()
+    at.text_input(key="nfa-free-states").set_value("s*1, `q`").run()
+    assert results_table(at).set_index("문자열").loc["ab", "과정"] == "활성 상태: {s\\*1} → ∅ → ∅"
+
+
+def test_design_run_box_warns_about_unknown_letters():
+    """DFA·NFA의 직접 실행도 튜링 머신·NPDA처럼 입력 기호가 아닌 글자를 알려주고 실행하지 않는다."""
+    for chapter, key in (("1. DFA", "dfa-02"), ("2. NFA", "nfa-01")):
+        at = open_stage(chapter, key)
+        at.text_input(key=f"{key}-try").set_value("abz").run()
+        assert not at.exception, at.exception
+        assert any("입력 기호(a, b)가 아닌 글자가 있어요: z" in w.value for w in at.warning), [w.value for w in at.warning]
+        assert not any(c.value.startswith(("지나간 상태", "활성 상태")) for c in at.caption)
 
 
 def test_loaded_machine_is_forgotten_after_leaving_the_stage():

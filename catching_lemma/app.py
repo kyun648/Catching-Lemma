@@ -62,13 +62,13 @@ def word_list(words: list[str]) -> str:
 
 
 def show_path(path: list) -> str:
-    """DFA 실행 경로: q0 → q1 → (전이 없음)"""
-    return " → ".join("(전이 없음)" if s is None else str(s) for s in path)
+    """DFA 실행 경로: q0 → q1 → (전이 없음). 캡션·표에 Markdown으로 보이므로 상태 이름은 이스케이프한다."""
+    return " → ".join("(전이 없음)" if s is None else md_escape(str(s)) for s in path)
 
 
 def show_sets(steps: list) -> str:
-    """NFA 실행 경로: {q0} → {q0,q1} → ∅"""
-    return " → ".join("{" + ",".join(sorted(s)) + "}" if s else "∅" for s in steps)
+    """NFA 실행 경로: {q0} → {q0,q1} → ∅. 상태 이름은 show_path처럼 이스케이프한다."""
+    return " → ".join("{" + ",".join(md_escape(q) for q in sorted(s)) + "}" if s else "∅" for s in steps)
 
 
 def parse_names(text: str) -> list[str]:
@@ -96,20 +96,28 @@ def apply_pending_load(key: str, alphabet_key: str | None = None) -> None:
     if alphabet_key:
         st.session_state[alphabet_key] = ", ".join(machine["alphabet"])
     st.session_state[f"{key}-loaded"] = machine
+    st.session_state[f"{key}-cells"] = {
+        (src, sym): dst if isinstance(dst, str) else ", ".join(dst)
+        for src, row in machine["transitions"].items() for sym, dst in row.items()
+    }
     st.session_state[f"{key}-load-n"] = st.session_state.get(f"{key}-load-n", 0) + 1
 
 
 def state_inputs(key: str) -> tuple[list[str], str, list[str]]:
     if f"{key}-states" not in st.session_state:
         # 다른 스테이지·장에 다녀오면 Streamlit이 입력칸 값을 지워서 기본값으로 돌아간다.
-        # 이때 예전에 불러온 기계도 지운다. 남겨두면 상태 이름이 파일과 같아지는 순간 예전 시작·종료 상태와 전이가 되살아난다.
-        st.session_state.pop(f"{key}-loaded", None)
+        # 이때 예전에 불러온 기계와 기억해 둔 전이표 칸도 지운다. 남겨두면 상태 이름이 같아지는 순간 예전 시작·종료 상태와 전이가 되살아난다.
+        for suffix in ("loaded", "cells", "table-seed", "table-editor"):
+            st.session_state.pop(f"{key}-{suffix}", None)
         st.session_state[f"{key}-states"] = "q0, q1"
     states = parse_names(st.text_input("상태 이름 (쉼표로 구분)", key=f"{key}-states"))
     loaded = st.session_state.get(f"{key}-loaded") or {}
     n = st.session_state.get(f"{key}-load-n", 0)
     c1, c2 = st.columns(2)
-    start_index = states.index(loaded["start"]) if loaded.get("start") in states else 0
+    if loaded and not loaded.get("start"):
+        start_index = None  # 불러온 파일에 시작 상태가 없으면 비워 둔다 (첫 상태를 대신 고르면 저장할 때 파일에 없던 시작 상태가 들어감)
+    else:
+        start_index = states.index(loaded["start"]) if loaded.get("start") in states else 0
     start = (
         c1.selectbox("시작 상태", states, index=start_index, key=f"{key}-start-{len(states)}-{n}", filter_mode=None)
         if states else ""
@@ -119,16 +127,30 @@ def state_inputs(key: str) -> tuple[list[str], str, list[str]]:
     return states, start or "", accept
 
 
-def loaded_table(key: str, states: list[str], columns: list[str], nfa: bool) -> pd.DataFrame:
-    """전이표의 초기값. 불러온 기계가 있으면 지금 상태·기호와 맞는 칸을 채운다."""
-    table = pd.DataFrame("", index=states, columns=columns)
-    loaded = st.session_state.get(f"{key}-loaded") or {}
-    for src, row in loaded.get("transitions", {}).items():
-        for sym, dst in row.items():
+def remembered_table(key: str, editor_key: str, states: list[str], columns: list[str], keep) -> pd.DataFrame:
+    """전이표의 초기값. 입력한 칸을 '{key}-cells'에 (상태, 기호)별로 기억해 두었다가, 표를 새로 만들 때 채운다.
+
+    전이표 위젯 키에 상태·기호 목록이 들어 있어서, 상태를 하나 더하거나 기호를 바꾸면 Streamlit이 표를 새로 만든다
+    (그대로 두면 입력한 칸이 모두 사라진다). 그래서 지금도 있는 상태·기호의 칸은 기억해 둔 값으로 다시 채운다.
+    keep(값)은 새 표에 넣을 값을 돌려준다 (없어진 상태를 가리키는 값은 빼는 등). 불러온 기계도 같은 기억으로 들어간다.
+    표가 그대로인 동안에는 처음 채운 값('{key}-table-seed')을 바꾸지 않는다. 바꾸면 Streamlit이 편집 중인 표를 다시 만든다.
+    """
+    if st.session_state.get(f"{key}-table-editor") != editor_key:
+        st.session_state[f"{key}-table-editor"] = editor_key
+        table = pd.DataFrame("", index=states, columns=columns)
+        for (src, sym), value in st.session_state.get(f"{key}-cells", {}).items():
             if src in states and sym in columns:
-                value = ", ".join(q for q in dst if q in states) if nfa else (dst if dst in states else "")
-                table.at[src, sym] = value
-    return table
+                table.at[src, sym] = keep(value)
+        st.session_state[f"{key}-table-seed"] = table
+    return st.session_state[f"{key}-table-seed"]
+
+
+def remember_cells(key: str, edited: pd.DataFrame, states: list[str], columns: list[str]) -> None:
+    """지금 전이표에서 채워진 칸을 기억한다 (지운 칸은 NaN/None으로 올 수 있어서 문자열일 때만)."""
+    st.session_state[f"{key}-cells"] = {
+        (src, sym): value for src in states for sym in columns
+        if isinstance(value := edited.at[src, sym], str) and value.strip()
+    }
 
 
 def machine_file_controls(machine: dict, key: str, chapter: str, alphabet: list[str] | None) -> None:
@@ -159,15 +181,17 @@ def build_dfa(stage: dict, key: str) -> dict:
     states, start, accept = state_inputs(key)
     alphabet = stage["alphabet"]
     st.caption("전이표: 각 칸에서 '그 상태에서 그 기호를 읽으면 갈 상태'를 골라요. 비워두면 거부로 처리해요.")
-    table = loaded_table(key, states, list(alphabet), nfa=False)
+    editor_key = f"{key}-table-{','.join(states)}-{','.join(alphabet)}-{st.session_state.get(f'{key}-load-n', 0)}"
+    table = remembered_table(key, editor_key, states, list(alphabet), lambda dst: dst if dst in states else "")
     edited = st.data_editor(
         table,
-        key=f"{key}-table-{','.join(states)}-{','.join(alphabet)}-{st.session_state.get(f'{key}-load-n', 0)}",
+        key=editor_key,
         width="stretch",
         column_config={
             sym: st.column_config.SelectboxColumn(sym, options=states) for sym in alphabet
         },
     )
+    remember_cells(key, edited, states, list(alphabet))
     transitions: dict[str, dict[str, str]] = {}
     for src in states:
         for sym in alphabet:
@@ -187,13 +211,16 @@ def build_nfa(stage: dict, key: str) -> dict:
         f"비워두면 그 경로는 사라져요. **{LAMBDA}** 칸은 글자를 읽지 않고 넘어가는 전이예요."
     )
     columns = list(alphabet) + [LAMBDA]
-    table = loaded_table(key, states, columns, nfa=True)
+    editor_key = f"{key}-table-{','.join(states)}-{','.join(alphabet)}-{st.session_state.get(f'{key}-load-n', 0)}"
+    table = remembered_table(key, editor_key, states, columns,
+                             lambda text: ", ".join(q for q in parse_names(text) if q in states))
     edited = st.data_editor(
         table,
-        key=f"{key}-table-{','.join(states)}-{','.join(alphabet)}-{st.session_state.get(f'{key}-load-n', 0)}",
+        key=editor_key,
         width="stretch",
         column_config={sym: st.column_config.TextColumn(sym) for sym in columns},
     )
+    remember_cells(key, edited, states, columns)
     transitions: dict[str, dict[str, list[str]]] = {}
     for src in states:
         for sym in columns:
@@ -446,12 +473,12 @@ def stage_chapter(chapter: str) -> None:
 
         with st.expander("문자열 직접 실행해보기"):
             word = st.text_input("입력 문자열", key=f"{key}-try")
-            if can_grade:
+            if not can_grade:
+                st.caption("위의 오류를 고치면 실행할 수 있어요.")
+            elif not warn_unknown_letters(word, stage["alphabet"]):
                 accepted, trace = trace_text(machine, word)
                 st.write(f"{show_word(word)}: **{'받아들임' if accepted else '거부'}**")
                 st.caption(trace)
-            else:
-                st.caption("위의 오류를 고치면 실행할 수 있어요.")
 
     with right:
         if machine["states"]:
@@ -515,13 +542,16 @@ def build_tm(stage: dict, key: str) -> tuple[dict, list[str]]:
     tape = alphabet + [s for s in extra if s not in alphabet and s not in (api.BLANK, api.BLANK_ALIAS)] + [api.BLANK]
     st.caption(f"전이표: 칸마다 `다음 상태, 쓸 기호, L 또는 R`을 적어요 (예: `q1, x, R`). 빈칸 {api.BLANK}은 "
                f"`{api.BLANK_ALIAS}`로 적어도 돼요 (예: `q2, {api.BLANK_ALIAS}, L`). 비워두면 그 상황에서 멈춰요.")
-    table = pd.DataFrame("", index=states, columns=tape)
+    # 칸은 '다음 상태, 쓸 기호, 방향'을 함께 적은 글이라 그대로 되살린다 (없어진 상태를 가리키면 설계 검사가 알려준다)
+    editor_key = f"{key}-table-{','.join(states)}-{','.join(tape)}"
+    table = remembered_table(key, editor_key, states, tape, lambda text: text)
     edited = st.data_editor(
         table,
-        key=f"{key}-table-{','.join(states)}-{','.join(tape)}",
+        key=editor_key,
         width="stretch",
         column_config={sym: st.column_config.TextColumn(sym) for sym in tape},
     )
+    remember_cells(key, edited, states, tape)
     transitions: dict[str, dict[str, list[str]]] = {}
     errors: list[str] = []
     for src in states:
@@ -775,14 +805,15 @@ def practice_chapter(chapter: str) -> None:
             for word in words:
                 unknown = sorted(set(word) - set(alphabet))
                 if len(word) > PRACTICE_MAX_WORD_LENGTH:
-                    rows.append({"문자열": word[:20] + "…", "결과": "실행 안 함", "과정": f"{PRACTICE_MAX_WORD_LENGTH}글자까지만 실행해요."})
+                    rows.append({"문자열": md_escape(word[:20]) + "…", "결과": "실행 안 함", "과정": f"{PRACTICE_MAX_WORD_LENGTH}글자까지만 실행해요."})
                 elif unknown:
-                    shown = ", ".join("(빈칸)" if ch.isspace() else ch for ch in unknown)
-                    rows.append({"문자열": word, "결과": "실행 안 함", "과정": f"알파벳에 없는 글자: {shown}"})
+                    shown = ", ".join("(빈칸)" if ch.isspace() else md_escape(ch) for ch in unknown)
+                    rows.append({"문자열": md_escape(word), "결과": "실행 안 함", "과정": f"알파벳에 없는 글자: {shown}"})
                 else:
                     accepted, trace = trace_text(machine, word)
-                    rows.append({"문자열": word or LAMBDA, "결과": "받아들임" if accepted else "거부", "과정": trace})
-            # st.dataframe은 칸보다 긴 글자를 잘라서 보여주므로, 긴 실행 과정도 끝까지 보이도록 줄바꿈되는 st.table을 쓴다
+                    rows.append({"문자열": md_escape(word) or LAMBDA, "결과": "받아들임" if accepted else "거부", "과정": trace})
+            # st.dataframe은 칸보다 긴 글자를 잘라서 보여주므로, 긴 실행 과정도 끝까지 보이도록 줄바꿈되는 st.table을 쓴다.
+            # st.table은 칸을 Markdown으로 그리므로 사용자가 정한 글자는 이스케이프한다 (실행 과정은 show_path·show_sets가 한다)
             st.table(pd.DataFrame(rows).set_index("문자열"))
             if cut:
                 st.caption(f"앞의 {PRACTICE_MAX_WORDS}개만 실행했어요.")
