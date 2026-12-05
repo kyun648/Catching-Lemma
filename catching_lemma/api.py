@@ -1,4 +1,4 @@
-"""화면(app.py)과 엔진 사이의 창구.
+"""화면(catching_lemma/app.py)과 엔진 사이의 창구.
 
 화면은 이 모듈만 쓰고, 모든 입력과 출력은 JSON으로 바꿀 수 있는 값(dict, list, str, int, bool, None)이다.
 엔진 객체(DFA, NFA, NPDA, 튜링 머신)와 결과 dataclass는 이 모듈 밖으로 나가지 않는다.

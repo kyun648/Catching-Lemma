@@ -273,7 +273,7 @@ def test_mistake_rate_decreases_with_points():
 
 
 def test_luck_alone_cannot_win():
-    """실수가 나올 수 있는 포인트 수가 이기는 데 필요한 점수(app.py의 WIN_POINTS = 3)보다 적다.
+    """실수가 나올 수 있는 포인트 수가 이기는 데 필요한 점수(catching_lemma/app.py의 WIN_POINTS = 3)보다 적다.
 
     즉 컴퓨터의 실수만으로는 경기를 이길 수 없다. 경기는 최대 5포인트(3:2)까지 간다.
     """
