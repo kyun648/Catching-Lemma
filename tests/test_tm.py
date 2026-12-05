@@ -1,4 +1,4 @@
-"""튜링 기계 엔진 (교재 Linz 6판의 표준 튜링 기계)."""
+"""튜링 머신 엔진 (교재 Linz 6판의 표준 튜링 머신)."""
 
 import pytest
 
@@ -121,3 +121,29 @@ def test_find_counterexample_returns_shortest_difference_or_none():
     assert find_tm_counterexample(ONLY_A, even_a) == ("a", False, True)  # a: ONLY_A는 받아들이지만 짝수 개가 아님
     loop = machine({"q0": {"a": ["q0", "a", "R"], "b": ["q0", "b", "R"], B: ["q0", B, "R"]}})
     assert find_tm_counterexample(loop, even_a) == ("a", False, None)  # 멈추지 않음
+
+
+def test_validate_messages_and_order():
+    """설계 문제는 정해진 순서와 문구로 나온다 (상태 → 테이프·입력 기호 → 시작·종료 상태 → 전이표)."""
+    bad = TM.from_dict({"type": "tm", "states": ["q0", "q0", "q,1"], "alphabet": ["a", BLANK],
+                        "tape_alphabet": ["a", "_", "xy", " ", ","], "start": "qx", "accept": ["q9"],
+                        "transitions": {"q7": {"a": ["q0", "a", "R"]}, "q0": {"c": ["q8", "z", "U"], "a": ["q0"]}}})
+    assert [(i.level, i.message) for i in bad.validate()] == [
+        ("error", "같은 이름의 상태가 두 번 이상 있어요."),
+        ("error", "상태 이름 'q,1'에는 쉼표(,)나 중괄호({ })를 쓸 수 없어요."),
+        ("error", f"'_'는 빈칸 {BLANK}을 키보드로 적는 기호라서 테이프 기호로 쓸 수 없어요."),
+        ("error", "테이프 기호 'xy'는 쉼표와 빈칸이 아닌 한 글자여야 해요."),
+        ("error", "테이프 기호 ' '는 쉼표와 빈칸이 아닌 한 글자여야 해요."),
+        ("error", "테이프 기호 ','는 쉼표와 빈칸이 아닌 한 글자여야 해요."),
+        ("error", f"빈칸 {BLANK}은 입력 기호가 될 수 없어요."),
+        ("error", "시작 상태를 정해주세요."),
+        ("error", "종료 상태 'q9'가 상태 목록에 없어요."),
+        ("error", "전이표에 없는 상태 'q7'가 있어요."),
+        ("error", "δ(q0, c): 'c'는 테이프 기호가 아니에요."),
+        ("error", "δ(q0, c): 없는 상태 'q8'로 가요."),
+        ("error", "δ(q0, c): 쓸 기호 'z'가 테이프 기호에 없어요."),
+        ("error", "δ(q0, c): 이동은 L 또는 R이어야 해요."),
+        ("error", "δ(q0, a): '상태, 쓸 기호, L 또는 R' 세 가지를 적어주세요."),
+    ]
+    empty = TM.from_dict({"type": "tm", "states": [], "alphabet": ["a"], "start": "", "accept": [], "transitions": {}})
+    assert [i.message for i in empty.validate()] == ["상태가 하나도 없어요.", "시작 상태를 정해주세요."]

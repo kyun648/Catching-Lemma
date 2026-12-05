@@ -1,4 +1,4 @@
-"""튜링 기계 (교재 Linz 6판 정의 9.1~9.3의 표준 튜링 기계).
+"""튜링 머신 (교재 Linz 6판 정의 9.1~9.3의 표준 튜링 머신).
 
 M = (Q, Σ, Γ, δ, q0, □, F)
 - 테이프는 양쪽으로 무한하고, 쓰지 않은 칸은 모두 빈칸(□)이다.
@@ -27,7 +27,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from . import finite_check
-from .dfa import Issue
+from .validation import Issue, start_accept_issues, state_issues
 
 BLANK = "□"
 BLANK_ALIAS = "_"  # 키보드로 □를 적기 어려워서, 편집기에서 _를 적으면 □로 바꾼다. 그래서 _는 테이프 기호로 쓰지 않는다
@@ -37,7 +37,6 @@ MAX_TM_WORD_LENGTH = 100  # 화면에서 실행하는 입력의 최대 길이. �
 TM_CHECK_STEPS = 1000  # 채점에서 문자열 하나에 허용하는 이동 수 (스테이지 정답 기계는 확인 범위에서 100번 안쪽으로 끝난다)
 TM_CHECK_MAX_LENGTH = 8  # 채점에서 확인하는 문자열 길이의 상한
 TM_CHECK_WORDS = 1100  # 채점에서 확인하는 문자열 수의 상한. 이 안에 전부 드는 길이까지만 확인한다
-RESERVED_CHARS = ",{}"
 
 
 @dataclass
@@ -105,17 +104,9 @@ class TM:
 
     def validate(self) -> list[Issue]:
         """설계 문제를 모두 찾는다. error가 하나라도 있으면 실행·채점하지 않는다."""
-        issues: list[Issue] = []
         state_set = set(self.states)
         tape_set = set(self.tape_alphabet)
-
-        if not self.states:
-            issues.append(Issue("error", "상태가 하나도 없어요."))
-        if len(state_set) != len(self.states):
-            issues.append(Issue("error", "같은 이름의 상태가 두 번 이상 있어요."))
-        for s in self.states:
-            if any(c in s for c in RESERVED_CHARS):
-                issues.append(Issue("error", f"상태 이름 '{s}'에는 쉼표(,)나 중괄호({{ }})를 쓸 수 없어요."))
+        issues = state_issues(self.states)
         for sym in self.tape_alphabet:
             if len(sym) != 1 or sym.isspace() or sym == ",":
                 issues.append(Issue("error", f"테이프 기호 '{sym}'는 쉼표와 빈칸이 아닌 한 글자여야 해요."))
@@ -123,10 +114,7 @@ class TM:
                 issues.append(Issue("error", f"'{BLANK_ALIAS}'는 빈칸 {BLANK}을 키보드로 적는 기호라서 테이프 기호로 쓸 수 없어요."))
         if BLANK in self.alphabet:
             issues.append(Issue("error", f"빈칸 {BLANK}은 입력 기호가 될 수 없어요."))
-        if self.start not in state_set:
-            issues.append(Issue("error", "시작 상태를 정해주세요."))
-        for s in sorted(self.accept - state_set):
-            issues.append(Issue("error", f"종료 상태 '{s}'가 상태 목록에 없어요."))
+        issues += start_accept_issues(self.states, self.start, self.accept)
 
         for src, row in self.transitions.items():
             if src not in state_set:
@@ -229,7 +217,7 @@ def check_words(alphabet: Sequence[str], other_alphabet: Sequence[str] = ()):
 def find_tm_counterexample(candidate: TM, reference: TM) -> tuple[str, bool, bool | None] | None:
     """두 기계의 판정이 다른 가장 짧은 문자열 (문자열, 정답 기계의 판정, 후보의 판정)을 찾는다. 없으면 None.
 
-    두 튜링 기계가 같은 언어를 받아들이는지는 판정할 수 없는 문제라서, check_words의 문자열만 확인하는 유한 확인이다.
+    두 튜링 머신이 같은 언어를 받아들이는지는 판정할 수 없는 문제라서, check_words의 문자열만 확인하는 유한 확인이다.
     확인하는 문자열은 두 기계의 알파벳을 합쳐서 만든다 (후보에만 있는 글자를 받아들이는 기계도 잡아낸다).
     정답 기계의 알파벳 밖의 글자가 섞인 문자열은 스테이지 언어에 들지 않으므로, 정답 기계를 돌리지 않고 거부로 본다
     (정답 기계는 작업용 표식 x, y 같은 테이프 기호를 읽으면 받아들일 수도 있어서).

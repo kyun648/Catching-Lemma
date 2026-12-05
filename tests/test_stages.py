@@ -113,7 +113,7 @@ def test_too_large_nfa_is_not_graded():
     assert result.counterexample is None
 
 
-# ---------- 튜링 기계 스테이지 ----------
+# ---------- 튜링 머신 스테이지 ----------
 
 
 @pytest.mark.parametrize("stage", TM_STAGES, ids=lambda s: s.id)
@@ -124,7 +124,10 @@ def test_tm_reference_halts_on_every_checked_word(stage):
 
 
 def test_tm_stages_exist():
-    assert [s.id for s in TM_STAGES] == ["tm-01", "tm-02", "tm-03"]
+    """기본 스테이지 세 개가 있는지만 확인한다. 새 스테이지(tm-04 등)는 JSON 파일만 넣으면 되고 이 목록을 고칠 필요가 없다."""
+    ids = [s.id for s in TM_STAGES]
+    assert {"tm-01", "tm-02", "tm-03"} <= set(ids)
+    assert len(ids) == len(set(ids))
 
 
 def test_wrong_tm_answer_gives_counterexample():

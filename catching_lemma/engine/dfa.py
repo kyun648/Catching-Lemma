@@ -22,15 +22,9 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
+from .validation import Issue, start_accept_issues, state_issues
+
 DEAD = None  # 빠진 전이가 향하는 가상의 죽은 상태
-
-
-@dataclass
-class Issue:
-    """설계에서 발견한 문제. level은 "error"(채점 불가) 또는 "warning"(채점은 가능)."""
-
-    level: str
-    message: str
 
 
 @dataclass
@@ -81,20 +75,13 @@ class DFA:
 
     def validate(self) -> list[Issue]:
         """설계 문제를 모두 찾아서 돌려준다. error가 하나라도 있으면 채점하지 않는다."""
-        issues: list[Issue] = []
         state_set = set(self.states)
-
-        if not self.states:
-            issues.append(Issue("error", "상태가 하나도 없어요."))
-        if len(state_set) != len(self.states):
-            issues.append(Issue("error", "같은 이름의 상태가 두 번 이상 있어요."))
+        # DFA는 부분집합 구성으로 상태 이름을 만들지 않아서 이름의 쉼표·중괄호를 막지 않는다
+        issues = state_issues(self.states, check_reserved=False)
         for sym in self.alphabet:
             if len(sym) != 1:
                 issues.append(Issue("error", f"입력 기호 '{sym}'는 한 글자여야 해요."))
-        if self.start not in state_set:
-            issues.append(Issue("error", "시작 상태를 정해주세요."))
-        for s in sorted(self.accept - state_set):
-            issues.append(Issue("error", f"종료 상태 '{s}'가 상태 목록에 없어요."))
+        issues += start_accept_issues(self.states, self.start, self.accept)
 
         for src, row in self.transitions.items():
             if src not in state_set:

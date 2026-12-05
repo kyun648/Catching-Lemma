@@ -267,4 +267,3 @@ def test_case_report_requires_checked_m_at_least_3():
     full = cfl_case_report(lang, "a^m b^m c^m", [3, 4, 5, 6, 7])
     assert only3.available and full.available
     assert [r.label for r in only3.rows] == [r.label for r in full.rows]
-

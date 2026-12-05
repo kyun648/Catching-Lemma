@@ -153,3 +153,25 @@ def test_subset_construction_stops_at_limit():
     with pytest.raises(TooManyStatesError):
         nfa.to_dfa(max_states=3)  # 실제로는 상태 4개가 필요하다
     assert len(nfa.to_dfa(max_states=4).states) == 4
+
+
+def test_validate_messages_and_order():
+    """설계 문제는 정해진 순서와 문구로 나온다 (상태 → 입력 기호 → 시작·종료 상태 → 전이표)."""
+    bad = NFA.from_dict({"type": "nfa", "states": ["q0", "q0", "q,1", "{q2}"], "alphabet": ["a", LAMBDA, "bb"],
+                         "start": "qx", "accept": ["q9"],
+                         "transitions": {"q7": {"a": ["q0"]}, "q0": {"c": ["q8"], LAMBDA: ["q9", "q0"]}}})
+    assert [(i.level, i.message) for i in bad.validate()] == [
+        ("error", "같은 이름의 상태가 두 번 이상 있어요."),
+        ("error", "상태 이름 'q,1'에는 쉼표(,)나 중괄호({ })를 쓸 수 없어요."),
+        ("error", "상태 이름 '{q2}'에는 쉼표(,)나 중괄호({ })를 쓸 수 없어요."),
+        ("error", f"'{LAMBDA}'는 빈 문자열 전용이라 입력 기호로 쓸 수 없어요."),
+        ("error", "입력 기호 'bb'는 한 글자여야 해요."),
+        ("error", "시작 상태를 정해주세요."),
+        ("error", "종료 상태 'q9'가 상태 목록에 없어요."),
+        ("error", "전이표에 없는 상태 'q7'가 있어요."),
+        ("error", "q0에서 알파벳에 없는 기호 'c'를 쓰고 있어요."),
+        ("error", "q0 --c--> 'q8': 없는 상태로 가요."),
+        ("error", f"q0 --{LAMBDA}--> 'q9': 없는 상태로 가요."),
+    ]
+    empty = NFA.from_dict({"type": "nfa", "states": [], "alphabet": ["a"], "start": "", "accept": [], "transitions": {}})
+    assert [i.message for i in empty.validate()] == ["상태가 하나도 없어요.", "시작 상태를 정해주세요."]

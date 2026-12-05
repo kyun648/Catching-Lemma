@@ -21,16 +21,14 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
-from .dfa import DFA, Issue
+from .dfa import DFA
+from .validation import Issue, start_accept_issues, state_issues
 
 LAMBDA = "λ"
 
 # 부분집합 구성으로 만들 DFA 상태 수의 상한. NFA 상태가 n개면 DFA는 최대 2^n개까지 커질 수 있어서,
 # 큰 NFA 하나로 화면이 멈추지 않도록 이 수를 넘으면 변환을 멈춘다.
 MAX_DFA_STATES = 2000
-
-# 부분집합 이름 "{q0,q1}"에 쓰는 글자. 상태 이름에 들어 있으면 서로 다른 집합이 같은 이름이 될 수 있다.
-RESERVED_CHARS = ",{}"
 
 
 class TooManyStatesError(ValueError):
@@ -44,7 +42,7 @@ class TooManyStatesError(ValueError):
 def set_name(states: frozenset) -> str:
     """상태 집합을 DFA 상태 이름으로 바꾼다. 예: {q0, q1} → "{q0,q1}"
 
-    상태 이름에 RESERVED_CHARS가 없을 때만 서로 다른 집합이 서로 다른 이름이 된다 (validate가 확인한다).
+    상태 이름에 validation.RESERVED_CHARS가 없을 때만 서로 다른 집합이 서로 다른 이름이 된다 (validate가 확인한다).
     """
     return "{" + ",".join(sorted(states)) + "}"
 
@@ -97,25 +95,14 @@ class NFA:
     # ---------- 검증 ----------
 
     def validate(self) -> list[Issue]:
-        issues: list[Issue] = []
         state_set = set(self.states)
-
-        if not self.states:
-            issues.append(Issue("error", "상태가 하나도 없어요."))
-        if len(state_set) != len(self.states):
-            issues.append(Issue("error", "같은 이름의 상태가 두 번 이상 있어요."))
-        for s in self.states:
-            if any(c in s for c in RESERVED_CHARS):
-                issues.append(Issue("error", f"상태 이름 '{s}'에는 쉼표(,)나 중괄호({{ }})를 쓸 수 없어요."))
+        issues = state_issues(self.states)  # 상태 이름에 쉼표·중괄호가 없어야 부분집합 이름이 겹치지 않는다
         for sym in self.alphabet:
             if len(sym) != 1:
                 issues.append(Issue("error", f"입력 기호 '{sym}'는 한 글자여야 해요."))
             if sym == LAMBDA:
                 issues.append(Issue("error", f"'{LAMBDA}'는 빈 문자열 전용이라 입력 기호로 쓸 수 없어요."))
-        if self.start not in state_set:
-            issues.append(Issue("error", "시작 상태를 정해주세요."))
-        for s in sorted(self.accept - state_set):
-            issues.append(Issue("error", f"종료 상태 '{s}'가 상태 목록에 없어요."))
+        issues += start_accept_issues(self.states, self.start, self.accept)
 
         for src, row in self.transitions.items():
             if src not in state_set:

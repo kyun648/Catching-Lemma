@@ -1,4 +1,4 @@
-"""정규 언어 펌핑 보조정리 게임 엔진.
+"""정규 언어 Pumping Lemma 게임 엔진.
 
 표기는 교재(Linz)를 따른다: 펌핑 길이 m, 문자열 w, 분할 w = xyz (|xy| ≤ m, |y| ≥ 1).
 
@@ -56,7 +56,7 @@ def analyze_splits(language: BlockLanguage, word: str, m: int) -> list[Split]:
 
 
 def split_error(word: str, m: int, start: int, end: int) -> str | None:
-    """분할이 펌핑 보조정리의 조건(|xy| ≤ m, |y| ≥ 1)을 지키는지. 지키면 None."""
+    """분할이 Pumping Lemma의 조건(|xy| ≤ m, |y| ≥ 1)을 지키는지. 지키면 None."""
     if not (0 <= start < end <= len(word)):
         return "y는 w 안의 한 글자 이상이어야 해요 (|y| ≥ 1)."
     if end > m:
@@ -119,7 +119,10 @@ def choose_receive(
     rate: float,
     scores: tuple[ReceiveScore, ...] | None = None,
 ) -> ReceiveChoice | None:
-    """정규 게임에서 컴퓨터(깨는 쪽)의 리시브 선택. scores가 없으면 receive_scores로 계산해서 pick_receive에 넘긴다."""
+    """정규 게임에서 컴퓨터(깨는 쪽)의 리시브 선택. scores가 없으면 receive_scores로 계산해서 pick_receive에 넘긴다.
+
+    api는 (스테이지, m)마다 점수를 캐시해 두고 문맥자유 게임과 같은 방식으로 pick_receive를 바로 부른다.
+    """
     return pick_receive(receive_scores(language, m) if scores is None else scores, rng, rate)
 
 
@@ -128,7 +131,8 @@ def best_receives(
 ) -> tuple[list[str], int]:
     """어떤 수비도 뚫는 리시브(w) 목록과 후보 전체 수. 목록이 비면 이 m에서는 막는 쪽이 언제나 막을 수 있다.
 
-    scores가 없으면 후보마다 못 뚫는 코스를 찾는 즉시 다음 후보로 넘어간다.
+    scores가 없으면 후보마다 못 뚫는 코스를 찾는 즉시 다음 후보로 넘어간다 (스테이지 데이터 검사처럼 한 번만 볼 때).
+    api는 캐시한 점수로 winning_receives를 바로 부른다.
     """
     if scores is not None:
         return winning_receives(scores)
@@ -198,6 +202,7 @@ def build_proof(
     - 모든 m ≥ 1에서 첫 블록 길이가 m 이상이다 (식으로 확인) → y는 첫 블록 글자로만 이루어진다 (y = c^k)
     - 검사한 m에서 w ∈ L이고, 하나의 i가 검사한 모든 m, 모든 분할에서 w를 L 밖으로 보낸다
     셋째 조건은 유한한 m에 대한 확인이므로, 증명문 끝에 보조 검증 범위를 밝힌다.
+    i는 경기에서 스매시한 값을 쓰지 않고 SMASH_VALUES를 차례로 시험해서 셋째 조건을 만족하는 첫 값을 쓴다 (증명문 끝에 밝힌다).
     """
     try:
         blocks = parse_template(template, language.alphabet)
@@ -251,13 +256,17 @@ def build_proof(
     lo, hi = min(checked_m), max(checked_m)
     text = "\n\n".join(
         [
-            "$L$이 정규 언어라고 가정하자. 그러면 펌핑 보조정리의 상수 $m$이 존재한다.",
+            "$L$이 정규 언어라고 가정하자. 그러면 Pumping Lemma의 상수 $m$이 존재한다.",
             f"다음 문자열을 고른다: $w = {w}$. 그러면 $w \\in L$이고 $|w| \\ge m$이다.",
             f"$|xy| \\le m$, $|y| \\ge 1$인 어떤 분할 $w = xyz$를 생각하자. "
             f"$w$의 처음 $m$글자는 모두 ${first_ch}$이므로 $y = {first_ch}^{{k}}$ $(1 \\le k \\le m)$이다.",
             f"$i = {smash}$일 때 $xy^{{{smash}}}z = {pumped}$이다. "
             f"$k \\ge 1$이므로 이 문자열은 '{condition_text}'라는 조건을 만족하지 않아 $L$에 속하지 않는다.",
-            "이는 펌핑 보조정리에 모순이므로 $L$은 정규 언어가 아니다. $\\blacksquare$",
+            "이는 Pumping Lemma에 모순이므로 $L$은 정규 언어가 아니다. $\\blacksquare$",
+            # 경기에서 i = 2로 이겨도 증명문은 i = 0일 수 있어서, 증명문의 i를 어떻게 골랐는지 밝힌다
+            f"*i 고르기: 증명문은 경기 기록에서 리시브(w)만 가져와요. i는 경기에서 스매시한 값과 상관없이 "
+            f"i = {', '.join(map(str, SMASH_VALUES))}를 차례로 시험해서, 확인한 모든 m과 모든 분할에서 L 밖으로 보내는 "
+            f"첫 값(i = {smash})을 골랐어요.*",
             f"*보조 검증: m = {lo}~{hi}에서 w ∈ L이고, 모든 분할에서 i = {smash}일 때 L 밖이 되는 것을 확인했어요. "
             "첫 블록이 m글자 이상이라는 것은 모든 m에서 식으로 확인했지만, 나머지는 유한한 m에 대한 확인이므로 "
             "둘째 문단의 'w ∈ L'과 넷째 문단의 '조건을 만족하지 않는다'는 직접 따져서 확인해보세요.*",

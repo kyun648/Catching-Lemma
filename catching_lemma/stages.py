@@ -17,8 +17,9 @@ from .engine import (
     minimal_state_count,
 )
 from .engine.pumping_common import BlockLanguage
+# 두 엔진에 같은 이름의 함수(check_length 등)가 있어서 모듈 이름을 붙여 부른다
 from .engine import npda as npda_engine
-from .engine.tm import check_length, find_tm_counterexample
+from .engine import tm as tm_engine
 
 STAGE_DIR = Path(__file__).parent / "stage_data"
 
@@ -49,9 +50,9 @@ class GradeResult:
     used_states: int | None = None  # 플레이어 설계의 상태 수 (DFA는 완전한 DFA 기준)
     optimal_states: int | None = None  # 같은 언어의 최소 DFA 상태 수 (완전한 DFA 기준)
     too_large: bool = False  # NFA를 DFA로 바꾸다가 상태 수 상한을 넘어서 채점하지 못함
-    # NPDA·튜링 기계: 같은 언어인지 판정할 수 없어서 길이 checked_length 이하의 문자열만 확인한다 (유한 확인)
+    # NPDA·튜링 머신: 같은 언어인지 판정할 수 없어서 길이 checked_length 이하의 문자열만 확인한다 (유한 확인)
     checked_length: int | None = None
-    not_halting: bool = False  # 반례에서 플레이어의 튜링 기계가 단계 상한 안에 멈추지 않았음
+    not_halting: bool = False  # 반례에서 플레이어의 튜링 머신이 단계 상한 안에 멈추지 않았음
     search_limit: bool = False  # 반례에서 플레이어의 NPDA를 탐색 상한 안에 끝까지 살펴보지 못했음
     stack_cut: bool = False  # 반례에서 플레이어의 NPDA가 거부했는데, 스택 높이 상한으로 버린 갈래가 있었음
 
@@ -61,7 +62,7 @@ def to_dfa(automaton: DFA | NFA) -> DFA:
 
 
 def load_stages(chapter: str | None = None) -> list[Stage]:
-    """오토마타 설계 스테이지(DFA, NFA). 펌핑 게임 스테이지는 load_pumping_stages()로 불러온다."""
+    """오토마타 설계 스테이지(DFA, NFA, NPDA, 튜링 머신). 펌핑 게임 스테이지는 load_pumping_stages()로 불러온다."""
     stages = []
     for path in sorted(STAGE_DIR.glob("*/*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -91,7 +92,7 @@ def grade(stage: Stage, candidate: DFA | NFA | NPDA | TM) -> GradeResult:
 
     NFA는 부분집합 구성으로 DFA로 바꾼 뒤 비교한다. 상태 수 비교는 DFA 챕터에서만 의미가 있다.
     바꾼 DFA가 상태 수 상한을 넘으면 채점하지 않고 too_large=True를 돌려준다.
-    NPDA와 튜링 기계는 grade_npda, grade_tm으로 유한 확인을 한다.
+    NPDA와 튜링 머신은 grade_npda, grade_tm으로 유한 확인을 한다.
     """
     if isinstance(stage.reference, TM):
         return grade_tm(stage, candidate)
@@ -127,15 +128,15 @@ def _require_valid(candidate: NPDA | TM) -> None:
 
 
 def grade_tm(stage: Stage, candidate: TM) -> GradeResult:
-    """튜링 기계 채점. 두 튜링 기계가 같은 언어인지는 판정할 수 없는 문제라서,
+    """튜링 머신 채점. 두 튜링 머신이 같은 언어인지는 판정할 수 없는 문제라서,
     길이 1 ~ checked_length의 모든 문자열에서 정답 기계와 판정이 같은지만 확인한다 (빈 문자열은 교재 정의처럼 뺀다).
     제출한 기계의 알파벳에 스테이지에 없는 글자가 있으면, 그 글자가 섞인 문자열도 더 짧은 길이까지 확인한다 (engine/finite_check.py).
     """
     if not isinstance(candidate, TM):
-        raise TypeError("튜링 기계 스테이지에는 튜링 기계로 답해야 해요.")
+        raise TypeError("튜링 머신 스테이지에는 튜링 머신으로 답해야 해요.")
     _require_valid(candidate)
-    length = check_length(len(stage.alphabet))
-    found = find_tm_counterexample(candidate, stage.reference)
+    length = tm_engine.check_length(len(stage.alphabet))
+    found = tm_engine.find_tm_counterexample(candidate, stage.reference)
     if found is None:
         return GradeResult(correct=True, used_states=len(candidate.states), checked_length=length)
     word, expected, got = found
